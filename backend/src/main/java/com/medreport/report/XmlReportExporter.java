@@ -28,10 +28,11 @@ public class XmlReportExporter implements ReportExporter {
     public ExportResult export(ReportContext context) {
         try {
             Files.createDirectories(reportDir);
-            Path path = reportDir.resolve(context.batchNo() + ".xml");
-            try (OutputStream output = Files.newOutputStream(path)) {
-                XMLStreamWriter xml = XMLOutputFactory.newFactory().createXMLStreamWriter(output, "UTF-8");
-                xml.writeStartDocument("UTF-8", "1.0");
+            Path path = reportDir.resolve(context.fileStem() + ".xml");
+            try (OutputStream output = Files.newOutputStream(path, java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE)) {
+                String encoding = context.charset().name();
+                XMLStreamWriter xml = XMLOutputFactory.newFactory().createXMLStreamWriter(output, encoding);
+                xml.writeStartDocument(encoding, "1.0");
                 xml.writeStartElement("report");
                 element(xml, "batchNo", context.batchNo());
                 element(xml, "reportType", context.reportType());

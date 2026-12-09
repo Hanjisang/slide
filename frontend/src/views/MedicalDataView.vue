@@ -19,7 +19,7 @@ const fields=computed(()=>definitions[active.value].fields); const title=compute
 async function load(){loading.value=true;try{const data:any=await api.get(`/medical-data/${active.value}`,{params:{page:page.value,size:size.value,keyword:keyword.value||undefined}});items.value=data.items;total.value=data.total}finally{loading.value=false}}
 function add(){editingId.value=undefined; Object.keys(form).forEach(k=>delete form[k]); Object.assign(form,{source_system:'MANUAL',source_id:`MANUAL-${Date.now()}`}); dialog.value=true}
 function edit(row:any){editingId.value=row.id;Object.keys(form).forEach(k=>delete form[k]);Object.assign(form,row);dialog.value=true}
-async function save(){if(editingId.value)await api.put(`/medical-data/${active.value}/${editingId.value}`,form);else await api.post(`/medical-data/${active.value}`,form);dialog.value=false;ElMessage.success('医疗数据已保存');load()}
+async function save(){if(editingId.value)await api.post(`/medical-data/${active.value}/${editingId.value}`,form);else await api.post(`/medical-data/${active.value}`,form);dialog.value=false;ElMessage.success('医疗数据已保存');load()}
 watch(active,()=>{page.value=1;keyword.value='';load()}); onMounted(load)
 </script>
 

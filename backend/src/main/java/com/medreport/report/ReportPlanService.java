@@ -6,6 +6,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -25,38 +26,93 @@ public class ReportPlanService {
     }
 
     public List<Map<String,Object>> list(){return jdbc.queryForList("""
-            SELECT p.*,t.name template_name,t.report_type,t.format,t.sender_type
-            FROM report_plan p JOIN report_template t ON t.id=p.template_id ORDER BY p.id DESC
+            SELECT p.*,COALESCE(t.name,s.spec_name) template_name,t.report_type,t.format,t.sender_type
+            FROM report_plan p LEFT JOIN report_template t ON t.id=p.template_id
+            LEFT JOIN report_spec s ON s.id=p.spec_id ORDER BY p.id DESC
             """);}
 
-    public long save(Long id,Map<String,Object> body){
-        String name=text(body,"name");long templateId=number(body,"templateId");
+    @Transactional
+    public long save(Long id,Map<String,Object> body,boolean canSend){
+        String name=text(body,"name");
+        Object specId=body.get("specId");
+        String mode = String.valueOf(body.getOrDefault("executionMode",
+                id == null && specId != null ? "GENERATE_ONLY" : id == null ? "GENERATE_AND_SEND" : find(id).get("execution_mode")));
+        if (!List.of("GENERATE_ONLY","GENERATE_AND_SEND").contains(mode)) throw new BizException("执行模式无效");
+        boolean generateOnly = "GENERATE_ONLY".equals(mode);
+        if (!generateOnly && !canSend) throw new BizException(403, "配置自动发送需要上报发送权限");
+        Long templateId = generateOnly ? null : number(body,"templateId");
+        String period = generateOnly ? String.valueOf(body.getOrDefault("periodType", "PREVIOUS_DAY")) : null;
+        if (generateOnly) {
+            Map<String,Object> spec = gateway.spec(number(body, "specId"));
+            if (!bool(spec.get("enabled")) || "PATHOLOGY_PACKAGE".equals(spec.get("business_type"))) {
+                throw new BizException("请选择启用的医疗数据上报规范");
+            }
+            if (!List.of("PREVIOUS_HOUR","PREVIOUS_DAY","PREVIOUS_WEEK","PREVIOUS_MONTH").contains(period)) {
+                throw new BizException("统计周期无效");
+            }
+        }
         String frequency=text(body,"frequencyType").toUpperCase(Locale.ROOT);
         if(!List.of("MANUAL","HOURLY","DAILY","WEEKLY","MONTHLY","CRON").contains(frequency))throw new BizException("frequencyType 无效");
-        if(jdbc.queryForObject("SELECT COUNT(*) FROM report_template WHERE id=?",Integer.class,templateId)==0)throw new BizException("上报模板不存在");
+        if(templateId!=null && jdbc.queryForObject("SELECT COUNT(*) FROM report_template WHERE id=?",Integer.class,templateId)==0)throw new BizException("上报模板不存在");
         String cron=body.get("cronExpression")==null?null:String.valueOf(body.get("cronExpression")).trim();
         if("CRON".equals(frequency)){if(cron==null||cron.isBlank())throw new BizException("CRON 计划必须填写 cronExpression");parseCron(cron);}
         LocalTime executionTime=parseTime(body.getOrDefault("executionTime", "02:00:00"));
         boolean enabled=bool(body.getOrDefault("enabled",true));LocalDateTime next=enabled?next(frequency,cron,executionTime,LocalDateTime.now()):null;
         if(id==null){
-            jdbc.update("INSERT INTO report_plan(name,template_id,spec_id,frequency_type,cron_expression,execution_time,priority,max_retry,retry_policy,execution_timeout_minutes,concurrency_policy,enabled,next_run_time) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    name,templateId,body.get("specId"),frequency,cron,executionTime,priority(body),body.getOrDefault("maxRetry",4),body.getOrDefault("retryPolicy","FIXED"),body.getOrDefault("executionTimeoutMinutes",60),body.getOrDefault("concurrencyPolicy","QUEUE"),enabled,next);
+            jdbc.update("INSERT INTO report_plan(name,template_id,spec_id,frequency_type,cron_expression,execution_time,priority,max_retry,retry_policy,execution_timeout_minutes,concurrency_policy,enabled,next_run_time,execution_mode,period_type) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    name,templateId,specId,frequency,cron,executionTime,priority(body),body.getOrDefault("maxRetry",4),body.getOrDefault("retryPolicy","FIXED"),body.getOrDefault("executionTimeoutMinutes",60),body.getOrDefault("concurrencyPolicy","QUEUE"),enabled,next,mode,period);
             return jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
         }
-        if(jdbc.update("UPDATE report_plan SET name=?,template_id=?,spec_id=?,frequency_type=?,cron_expression=?,execution_time=?,priority=?,max_retry=?,retry_policy=?,execution_timeout_minutes=?,concurrency_policy=?,enabled=?,next_run_time=? WHERE id=?",
-                name,templateId,body.get("specId"),frequency,cron,executionTime,priority(body),body.getOrDefault("maxRetry",4),body.getOrDefault("retryPolicy","FIXED"),body.getOrDefault("executionTimeoutMinutes",60),body.getOrDefault("concurrencyPolicy","QUEUE"),enabled,next,id)==0)throw new BizException("上报计划不存在");
+        if(jdbc.update("UPDATE report_plan SET name=?,template_id=?,spec_id=?,frequency_type=?,cron_expression=?,execution_time=?,priority=?,max_retry=?,retry_policy=?,execution_timeout_minutes=?,concurrency_policy=?,enabled=?,next_run_time=?,execution_mode=?,period_type=? WHERE id=?",
+                name,templateId,specId,frequency,cron,executionTime,priority(body),body.getOrDefault("maxRetry",4),body.getOrDefault("retryPolicy","FIXED"),body.getOrDefault("executionTimeoutMinutes",60),body.getOrDefault("concurrencyPolicy","QUEUE"),enabled,next,mode,period,id)==0)throw new BizException("上报计划不存在");
         return id;
     }
 
     public void delete(long id){if(jdbc.update("DELETE FROM report_plan WHERE id=?",id)==0)throw new BizException("上报计划不存在");}
 
-    public long runNow(long id){Map<String,Object> plan=find(id);return execute(plan);}
+    public long runNow(long id, boolean canSend){
+        Map<String,Object> plan=find(id);
+        if ("GENERATE_ONLY".equals(plan.get("execution_mode"))) return enqueue(plan, LocalDateTime.now());
+        if (!canSend) throw new BizException(403, "执行发送计划需要上报发送权限");
+        return execute(plan);
+    }
 
     @Scheduled(fixedDelay=30000,initialDelay=30000)
     public void runDue(){
         for(Map<String,Object> plan:jdbc.queryForList("SELECT * FROM report_plan WHERE enabled=1 AND next_run_time IS NOT NULL AND next_run_time<=NOW() ORDER BY id")){
-            try{execute(plan);}catch(Exception ex){alerts.emit("REPORT_PLAN_FAILED","WARNING","REPORT_PLAN",id(plan),ex.getMessage());advance(plan);}
+            try {
+                if ("GENERATE_ONLY".equals(plan.get("execution_mode"))) {
+                    Object runTime = plan.get("next_run_time");
+                    LocalDateTime slot = runTime instanceof java.sql.Timestamp timestamp ? timestamp.toLocalDateTime() : (LocalDateTime)runTime;
+                    enqueue(plan, slot);
+                    String frequency = String.valueOf(plan.get("frequency_type"));
+                    jdbc.update("UPDATE report_plan SET last_run_time=NOW(),next_run_time=? WHERE id=? AND next_run_time=?",
+                            next(frequency, (String)plan.get("cron_expression"), parseTime(plan.get("execution_time")), slot), id(plan), slot);
+                } else execute(plan);
+            } catch(Exception ex) {
+                alerts.emit("REPORT_PLAN_FAILED","WARNING","REPORT_PLAN",id(plan),"上报计划执行失败");
+                if (!"GENERATE_ONLY".equals(plan.get("execution_mode"))) advance(plan);
+            }
         }
+    }
+
+    private long enqueue(Map<String,Object> plan, LocalDateTime slot) {
+        String period = String.valueOf(plan.get("period_type"));
+        LocalDateTime end = switch (period) {
+            case "PREVIOUS_HOUR" -> slot.truncatedTo(java.time.temporal.ChronoUnit.HOURS);
+            case "PREVIOUS_DAY" -> slot.toLocalDate().atStartOfDay();
+            case "PREVIOUS_WEEK" -> slot.toLocalDate().with(java.time.DayOfWeek.MONDAY).atStartOfDay();
+            case "PREVIOUS_MONTH" -> slot.toLocalDate().withDayOfMonth(1).atStartOfDay();
+            default -> throw new BizException("统计周期无效");
+        };
+        LocalDateTime start = switch (period) {
+            case "PREVIOUS_HOUR" -> end.minusHours(1);
+            case "PREVIOUS_DAY" -> end.minusDays(1);
+            case "PREVIOUS_WEEK" -> end.minusWeeks(1);
+            default -> end.minusMonths(1);
+        };
+        return gateway.createJob(Map.of("specId",plan.get("spec_id"),"planId",id(plan),"priority",plan.get("priority"),
+                "executionMode","GENERATE_ONLY","scheduledAt",end.toString(),"periodStart",start,"periodEnd",end), "SCHEDULE");
     }
 
     private long execute(Map<String,Object> plan){

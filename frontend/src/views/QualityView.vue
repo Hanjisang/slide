@@ -34,13 +34,13 @@ const conversionInput = ref('{\n  "sex_code": "1",\n  "patient_name": " 张三 "
 const conversionResult = ref<any>()
 const conversionRunning = ref(false)
 
-const ruleTypes = ['NOT_NULL', 'MIN', 'MAX', 'RANGE', 'REGEX', 'ENUM', 'DATE_RANGE', 'LENGTH', 'UNIQUE', 'CROSS_FIELD', 'CROSS_RECORD']
+const ruleTypes = ['NOT_NULL', 'MIN', 'MAX', 'RANGE', 'LAB_RANGE', 'REGEX', 'ENUM', 'DATE_RANGE', 'LENGTH', 'UNIQUE', 'CROSS_FIELD', 'CROSS_RECORD']
 const mappingTypes = [
   ['DIRECT', '直接映射'], ['TRIM', '去除首尾空格'], ['UPPERCASE', '转大写'], ['LOWERCASE', '转小写'],
   ['DATE_FORMAT', '日期格式转换'], ['NUMBER', '数值转换'], ['DEFAULT_VALUE', '默认值'], ['REPLACE', '文本替换'],
   ['DICTIONARY', '字典标准化'], ['CONCAT', '字段拼接'],
 ]
-const ruleLabels: Record<string, string> = { NOT_NULL: '不能为空', MIN: '最小值', MAX: '最大值', RANGE: '范围', REGEX: '正则格式', ENUM: '枚举', DATE_RANGE: '日期范围', LENGTH: '长度', UNIQUE: '唯一性', CROSS_FIELD: '跨字段一致性', CROSS_RECORD: '跨记录一致性' }
+const ruleLabels: Record<string, string> = { NOT_NULL: '不能为空', MIN: '最小值', MAX: '最大值', RANGE: '范围', LAB_RANGE: '检验参考范围（项目编码,单位,下限,上限）', REGEX: '正则格式', ENUM: '枚举', DATE_RANGE: '日期范围', LENGTH: '长度', UNIQUE: '唯一性', CROSS_FIELD: '跨字段一致性', CROSS_RECORD: '跨记录一致性' }
 const businessTypes = ['PATIENT', 'VISIT', 'DIAGNOSIS', 'LAB', 'EXAM', 'OPERATION', 'MEDICATION']
 
 async function load() {
@@ -53,9 +53,9 @@ async function load() {
   } finally { loading.value = false }
 }
 function openCorrect(row: any) { selectedError.value = row; correction.value = row.current_value ?? ''; correction.note = ''; correctDialog.value = true }
-async function saveCorrection() { await api.put(`/validation-errors/${selectedError.value.id}/value`, correction); correctDialog.value = false; ElMessage.success('修改已保存，请重新校验'); await load() }
+async function saveCorrection() { if (!correction.note.trim()) { ElMessage.warning('请填写修改原因'); return } await api.post(`/validation-errors/${selectedError.value.id}/value`, correction); correctDialog.value = false; ElMessage.success('修改已保存，请重新校验'); await load() }
 async function revalidate(row: any) { const result: any = await api.post(`/validation-errors/${row.id}/revalidate`); ElMessage[result.passed ? 'success' : 'warning'](result.passed ? '重新校验通过' : '仍有未通过规则'); await load() }
-async function ignore(row: any) { await ElMessageBox.confirm('忽略后该异常不再阻止当前数据上报，是否继续？', '确认忽略', { type: 'warning' }); await api.post(`/validation-errors/${row.id}/ignore`); await load() }
+async function ignore(row: any) { await ElMessageBox.confirm('忽略只记录处理决定。数据仍需通过校验才能生成上报文件，是否继续？', '确认忽略', { type: 'warning' }); await api.post(`/validation-errors/${row.id}/ignore`); await load() }
 function addRule() { editingRuleId.value = undefined; Object.assign(ruleForm, { businessType: 'PATIENT', fieldName: '', ruleType: 'NOT_NULL', ruleConfig: '', errorMessage: '', enabled: true }); ruleDialog.value = true }
 function editRule(row: any) { editingRuleId.value = row.id; Object.assign(ruleForm, { businessType: row.business_type, fieldName: row.field_name, ruleType: row.rule_type, ruleConfig: row.rule_config || '', errorMessage: row.error_message, enabled: !!row.enabled }); ruleDialog.value = true }
 async function saveRule() { const url = `/governance/validation-rules${editingRuleId.value ? `/${editingRuleId.value}` : ''}`; if (editingRuleId.value) await api.put(url, ruleForm); else await api.post(url, ruleForm); ruleDialog.value = false; ElMessage.success('校验规则已保存'); await load() }

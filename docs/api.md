@@ -13,9 +13,9 @@
 - 认证：`POST /api/auth/login`、`GET /api/auth/me`、`GET /api/auth/permissions`、`POST /api/auth/logout`
 - 数据源：`GET/POST /api/data-sources`、`PUT /api/data-sources/{id}`、`POST /api/data-sources/{id}/test`
 - 采集：`GET/POST /api/collect-tasks`、`POST /api/collect-tasks/{id}/execute`、`GET /api/collect-logs`
-- 医疗数据：`GET/POST /api/medical-data/{type}`、`PUT /api/medical-data/{type}/{id}`
+- 医疗数据：`GET/POST /api/medical-data/{type}`、`POST /api/medical-data/{type}/{id}`（编辑，仍兼容旧 PUT）
 - 治理配置：`/api/governance/mapping-templates`、`mapping-fields`、`dictionaries`、`dictionary-items`、`validation-rules`
-- 质量异常：`GET /api/validation-errors`、`PUT /{id}/value`、`POST /{id}/revalidate`、`POST /{id}/ignore`
+- 质量异常：`GET /api/validation-errors`、`POST /{id}/value`（人工修正，仍兼容旧 PUT，需填写 `note`）、`POST /{id}/revalidate`、`POST /{id}/ignore`
 - 基础数据：`GET /api/basic-data/export/{dictType}`、`POST /api/basic-data/import/{dictType}`（CSV/XLSX）
 - 切片：`GET /api/slides`（多条件）、`POST /upload`、`GET /{id}/download`、`PUT /{id}/rename`、`DELETE /{id}`、`POST /{id}/analyze`、`GET /{id}/tiles/{level}/{x}/{y}`
 - 归档：`GET /api/archive/tasks`、`GET/POST /api/archive/policies`、`POST /api/slides/{id}/archive`

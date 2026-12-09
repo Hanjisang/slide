@@ -201,7 +201,8 @@ CREATE TABLE IF NOT EXISTS backup_task (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS report_plan (
-  id BIGINT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(100) NOT NULL, template_id BIGINT NOT NULL, frequency_type VARCHAR(20) NOT NULL,
+  id BIGINT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(100) NOT NULL, template_id BIGINT, frequency_type VARCHAR(20) NOT NULL,
+  execution_mode VARCHAR(24) NOT NULL DEFAULT 'GENERATE_AND_SEND', period_type VARCHAR(20),
   cron_expression VARCHAR(100), execution_time TIME, spec_id BIGINT, priority INT NOT NULL DEFAULT 5, max_retry INT NOT NULL DEFAULT 4,
   retry_policy VARCHAR(30) NOT NULL DEFAULT 'FIXED', execution_timeout_minutes INT NOT NULL DEFAULT 60,
   concurrency_policy VARCHAR(20) NOT NULL DEFAULT 'QUEUE', enabled TINYINT NOT NULL DEFAULT 1, last_run_time DATETIME, next_run_time DATETIME,
@@ -238,6 +239,7 @@ CREATE TABLE IF NOT EXISTS report_job (
   trigger_type VARCHAR(30) NOT NULL, scheduled_at DATETIME NOT NULL, priority INT NOT NULL DEFAULT 5,
   status VARCHAR(30) NOT NULL DEFAULT 'WAITING', started_at DATETIME, finished_at DATETIME, batch_id BIGINT,
   attempt_count INT NOT NULL DEFAULT 0, result_message VARCHAR(1000), error_message VARCHAR(1000),
+  execution_mode VARCHAR(24) NOT NULL DEFAULT 'GENERATE_AND_SEND', period_start DATETIME, period_end DATETIME,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uk_report_job_schedule(plan_id,scheduled_at), KEY idx_report_job_queue(status,priority,scheduled_at)
 );
@@ -444,12 +446,12 @@ AND NOT EXISTS (SELECT 1 FROM report_precheck_rule r WHERE r.spec_id=report_spec
 INSERT INTO report_precheck_rule(spec_id,dataset_code,field_code,rule_type,rule_config,severity,error_message,suggestion)
 SELECT id,'PATIENT','gender','DICTIONARY','M,F,U','ERROR','性别不符合DEMO字典','请使用 M/F/U' FROM report_spec WHERE spec_code='DEMO_LOCAL_PATHOLOGY_V1' AND version='1.0'
 AND NOT EXISTS (SELECT 1 FROM report_precheck_rule r WHERE r.spec_id=report_spec.id AND r.field_code='gender');
-INSERT INTO alert_rule(name,rule_type,threshold_value,recovery_threshold,trigger_count,recovery_count,severity,enabled)
-SELECT '上报任务失败','REPORT_JOB_FAILED',1,0,1,1,'WARNING',1 WHERE NOT EXISTS (SELECT 1 FROM alert_rule WHERE rule_type='REPORT_JOB_FAILED');
-INSERT INTO alert_rule(name,rule_type,threshold_value,recovery_threshold,trigger_count,recovery_count,severity,enabled)
-SELECT '上报传输失败','REPORT_TRANSFER_FAILED',1,0,1,1,'WARNING',1 WHERE NOT EXISTS (SELECT 1 FROM alert_rule WHERE rule_type='REPORT_TRANSFER_FAILED');
-INSERT INTO alert_rule(name,rule_type,threshold_value,recovery_threshold,trigger_count,recovery_count,severity,enabled)
-SELECT '预审核阻断','REPORT_PRECHECK_BLOCKED',1,0,1,1,'WARNING',1 WHERE NOT EXISTS (SELECT 1 FROM alert_rule WHERE rule_type='REPORT_PRECHECK_BLOCKED');
+INSERT INTO alert_rule(name,rule_type,threshold_value,severity,enabled)
+SELECT '上报任务失败','REPORT_JOB_FAILED',1,'WARNING',1 WHERE NOT EXISTS (SELECT 1 FROM alert_rule WHERE rule_type='REPORT_JOB_FAILED');
+INSERT INTO alert_rule(name,rule_type,threshold_value,severity,enabled)
+SELECT '上报传输失败','REPORT_TRANSFER_FAILED',1,'WARNING',1 WHERE NOT EXISTS (SELECT 1 FROM alert_rule WHERE rule_type='REPORT_TRANSFER_FAILED');
+INSERT INTO alert_rule(name,rule_type,threshold_value,severity,enabled)
+SELECT '预审核阻断','REPORT_PRECHECK_BLOCKED',1,'WARNING',1 WHERE NOT EXISTS (SELECT 1 FROM alert_rule WHERE rule_type='REPORT_PRECHECK_BLOCKED');
 INSERT IGNORE INTO mock_hospital.mock_his_patient(id, patient_no, patient_name, sex_code, birthday, age, id_card, phone, update_time) VALUES
 (1, 'P20260001', '张三', '1', '1981-03-12', 45, '110101198103120011', '13800000001', NOW()),
 (2, 'P20260002', '异常示例', '1', '1991-05-20', 235, NULL, '13800000002', NOW());

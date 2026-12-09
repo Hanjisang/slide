@@ -21,10 +21,10 @@ public class ZipReportExporter implements ReportExporter {
     @Override public boolean supports(String format,String reportType){return supports(format)&&!"PATHOLOGY_PACKAGE".equalsIgnoreCase(reportType);}
     @Override public ExportResult export(ReportContext context) {
         try {
-            Files.createDirectories(reportDir); Path path = reportDir.resolve(context.batchNo() + ".zip");
-            try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(path))) {
-                zip.putNextEntry(new ZipEntry(context.batchNo() + ".json"));
-                zip.write(mapper.writeValueAsBytes(Map.of("batchNo", context.batchNo(), "reportType", context.reportType(), "records", context.records())));
+            Files.createDirectories(reportDir); Path path = reportDir.resolve(context.fileStem() + ".zip");
+            try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(path, java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE))) {
+                zip.putNextEntry(new ZipEntry(context.fileStem() + ".json"));
+                zip.write(mapper.writeValueAsString(Map.of("batchNo", context.batchNo(), "reportType", context.reportType(), "records", context.records())).getBytes(context.charset()));
                 zip.closeEntry();
             }
             return new ExportResult(path.toAbsolutePath(), "ZIP", Files.size(path));

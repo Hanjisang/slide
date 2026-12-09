@@ -80,6 +80,7 @@ public class ReportService {
 
     public SendResult send(long batchId, boolean manual) {
         Map<String, Object> batch = find(batchId);
+        if ("NONE".equals(batch.get("sender_type"))) throw new BizException("仅生成文件的批次不能发送");
         String status = String.valueOf(batch.get("status"));
         if (!Set.of("READY", "FAILED").contains(status)) throw new BizException("当前批次状态不允许上报");
         if (batch.get("report_job_id") != null && !"PASSED".equals(String.valueOf(batch.get("precheck_status")))) {

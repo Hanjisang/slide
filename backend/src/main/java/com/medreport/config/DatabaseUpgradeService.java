@@ -55,6 +55,8 @@ public class DatabaseUpgradeService implements ApplicationRunner {
         plan.put("spec_id", "BIGINT"); plan.put("execution_time", "TIME"); plan.put("priority", "INT NOT NULL DEFAULT 5");
         plan.put("max_retry", "INT NOT NULL DEFAULT 4"); plan.put("retry_policy", "VARCHAR(30) NOT NULL DEFAULT 'FIXED'");
         plan.put("execution_timeout_minutes", "INT NOT NULL DEFAULT 60"); plan.put("concurrency_policy", "VARCHAR(20) NOT NULL DEFAULT 'QUEUE'");
+        plan.put("execution_mode", "VARCHAR(24) NOT NULL DEFAULT 'GENERATE_AND_SEND'");
+        plan.put("period_type", "VARCHAR(20)");
         upgrades.put("report_plan", plan);
 
         upgrades.put("alert_rule", Map.of(
@@ -75,6 +77,15 @@ public class DatabaseUpgradeService implements ApplicationRunner {
 
         upgrades.forEach((table, columns) -> columns.forEach((column, definition) -> addColumn(table, column, definition)));
         createV04Tables();
+        addColumn("report_job", "execution_mode", "VARCHAR(24) NOT NULL DEFAULT 'GENERATE_AND_SEND'");
+        addColumn("report_job", "period_start", "DATETIME");
+        addColumn("report_job", "period_end", "DATETIME");
+        if (jdbc.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='report_plan' AND COLUMN_NAME='template_id' AND IS_NULLABLE='NO'
+                """, Integer.class) > 0) {
+            jdbc.execute("ALTER TABLE report_plan MODIFY template_id BIGINT NULL");
+        }
         jdbc.execute("CREATE TABLE IF NOT EXISTS pathology_no_rule (id BIGINT PRIMARY KEY AUTO_INCREMENT,name VARCHAR(100) NOT NULL,business_type VARCHAR(50) NOT NULL DEFAULT 'PATHOLOGY_CASE',prefix VARCHAR(30),year_format VARCHAR(30) NOT NULL DEFAULT 'yyyy',`separator` VARCHAR(10) NOT NULL DEFAULT '-',sequence_digits INT NOT NULL DEFAULT 6,start_sequence INT NOT NULL DEFAULT 1,enabled TINYINT NOT NULL DEFAULT 1,created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)");
         jdbc.update("UPDATE report_plan SET execution_time='02:00:00' WHERE execution_time IS NULL");
         jdbc.update("""
@@ -101,7 +112,8 @@ public class DatabaseUpgradeService implements ApplicationRunner {
                   'SLIDE_WORKER_DOWN','GO_PARSER_DOWN','STORAGE_TARGET_DOWN','STORAGE_READ_FAILED','STORAGE_WRITE_FAILED','STORAGE_USAGE_HIGH',
                   'COLLECT_FAILED','SLIDE_PARSE_FAILED','ARCHIVE_FAILED','BACKUP_FAILED','REPORT_FAILED','COLLECT_STUCK','SLIDE_PARSE_STUCK',
                   'ARCHIVE_STUCK','BACKUP_STUCK','REPORT_STUCK','COLLECT_QUEUE_BACKLOG','SLIDE_QUEUE_BACKLOG','REPORT_QUEUE_BACKLOG',
-                  'ARCHIVE_QUEUE_BACKLOG','BACKUP_QUEUE_BACKLOG','PARSER_FORMAT_FAILED')
+                  'ARCHIVE_QUEUE_BACKLOG','BACKUP_QUEUE_BACKLOG','PARSER_FORMAT_FAILED','REPORT_JOB_FAILED','REPORT_TRANSFER_FAILED',
+                  'REPORT_PRECHECK_BLOCKED')
                 """);
         jdbc.update("UPDATE slide_file SET display_name=file_name WHERE display_name IS NULL");
         jdbc.update("INSERT IGNORE INTO sys_permission(permission_code,permission_name) VALUES ('REPORT_SPEC_MANAGE','上报规范管理'),('REPORT_PLAN_MANAGE','上报计划管理'),('REPORT_PRECHECK','上报预审核'),('REPORT_PRECHECK_OVERRIDE','预审核覆盖'),('REPORT_TRANSFER_MANAGE','传输管理'),('REPORT_ENDPOINT_MANAGE','上报端点管理')");
