@@ -2,7 +2,6 @@ package com.medreport.slide.worker;
 
 import com.medreport.common.BizException;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -17,9 +16,8 @@ public class SlideWorkerClient {
     }
 
     @SuppressWarnings("unchecked")
-    public Map<String, Object> analyze(long id, String bucket, String objectKey, String fileName) {
-        Map<String, Object> result = worker.post().uri("/api/slides/{id}/analyze", id).contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("bucket", bucket, "objectKey", objectKey, "fileName", fileName)).retrieve().body(Map.class);
+    public Map<String, Object> analyze(long id) {
+        Map<String, Object> result = worker.post().uri("/api/slides/{id}/analyze", id).retrieve().body(Map.class);
         if (result == null) throw new BizException("Slide Worker 未返回解析结果");
         return result;
     }

@@ -9,6 +9,6 @@ FROM eclipse-temurin:21-jre
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
 COPY --from=build /workspace/target/medical-report-platform-0.2.0.jar app.jar
-RUN mkdir -p /data/reports
+RUN mkdir -p /data/reports /data/slides /data/slide-ingress
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

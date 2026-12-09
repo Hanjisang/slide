@@ -37,9 +37,6 @@ class SlideAdapter(ABC):
     def get_metadata(self, file_path: str) -> dict[str, Any]:
         raise RuntimeError("SDK_NOT_AVAILABLE")
 
-    def get_levels(self, file_path: str) -> list[dict[str, Any]]:
-        raise RuntimeError("SDK_NOT_AVAILABLE")
-
     def get_thumbnail(self, file_path: str, max_size: int = 512) -> Image.Image:
         raise RuntimeError("SDK_NOT_AVAILABLE")
 
@@ -56,24 +53,28 @@ class OpenSlideAdapter(SlideAdapter):
         return Path(file_path).suffix.lower() in self.extensions
 
     def get_metadata(self, file_path: str) -> dict[str, Any]:
-        with openslide.OpenSlide(file_path) as slide:
-            return {
-                "status": "READY",
-                "format": "SVS",
-                "adapterType": self.name,
-                "sdkStatus": self.sdk_status,
-                "width": slide.dimensions[0],
-                "height": slide.dimensions[1],
-                "levelCount": slide.level_count,
-                "levels": [
-                    {"level": index, "width": size[0], "height": size[1], "downsample": slide.level_downsamples[index], "tileSize": 256}
-                    for index, size in enumerate(slide.level_dimensions)
-                ],
-                "properties": {key: value for key, value in slide.properties.items() if len(str(value)) < 500},
-            }
-
-    def get_levels(self, file_path: str) -> list[dict[str, Any]]:
-        return self.get_metadata(file_path)["levels"]
+        try:
+            slide = openslide.OpenSlide(file_path)
+        except Exception as exc:
+            raise RuntimeError(f"PARSER_INIT_FAILED: {exc}") from exc
+        try:
+            with slide:
+                return {
+                    "status": "READY",
+                    "format": "SVS",
+                    "adapterType": self.name,
+                    "sdkStatus": self.sdk_status,
+                    "width": slide.dimensions[0],
+                    "height": slide.dimensions[1],
+                    "levelCount": slide.level_count,
+                    "levels": [
+                        {"level": index, "width": size[0], "height": size[1], "downsample": slide.level_downsamples[index], "tileSize": 256}
+                        for index, size in enumerate(slide.level_dimensions)
+                    ],
+                    "properties": {key: value for key, value in slide.properties.items() if len(str(value)) < 500},
+                }
+        except Exception as exc:
+            raise RuntimeError(f"PARSER_METADATA_FAILED: {exc}") from exc
 
     def get_thumbnail(self, file_path: str, max_size: int = 512) -> Image.Image:
         with openslide.OpenSlide(file_path) as slide:
@@ -195,15 +196,6 @@ class GoParserAdapter(SlideAdapter):
         if tile_size != 256:
             raise ValueError("GO_PARSER_TILE_SIZE_MUST_BE_256")
         return self.client.image(self.slide_id(file_path), f"tiles/{level}/{x}/{y}", 15.0)
-
-
-class VendorAdapter(SlideAdapter):
-    def __init__(self, name: str, extensions: set[str]):
-        self.name = name
-        self.extensions = extensions
-
-    def supports(self, file_path: str) -> bool:
-        return Path(file_path).suffix.lower() in self.extensions
 
 
 ADAPTERS: list[SlideAdapter] = [

@@ -32,12 +32,13 @@ docker compose exec go-parser wget -qO- http://localhost:8100/health
 
 复制 `.env.example` 为 `.env` 并替换：`MYSQL_ROOT_PASSWORD`、`MYSQL_PASSWORD`、`MINIO_ACCESS_KEY`、`MINIO_SECRET_KEY`、`APP_SECRET`。如更改 `APP_SECRET`，已经加密的数据源密码需要重新录入。
 
-持久卷包括 MySQL、MinIO、Worker 切片缓存和上报文件。`slide-worker` 对 `slide_cache` 读写，`go-parser` 只读挂载；Go Parser 不访问 MinIO。Nginx 已将最大请求体设置为 10 GB，并关闭 API 请求缓冲以支持大切片上传。
+持久卷包括 MySQL、MinIO、共享切片缓存、上传 ingress 和上报文件。Backend 读写挂载 `slide_cache` 和 `slide_ingress`。`slide-worker`、`go-parser`、`go-parser-vendor` 只读挂载同一个 `slide_cache`。Backend 通过 StorageProvider 访问 MinIO。Nginx 已将最大请求体设置为 10 GB，并关闭 API 请求缓冲以支持大切片上传。
 
 ## v0.3 Parser 配置
 
 - `GO_PARSER_URL=http://go-parser:8100`：Worker 调用地址。
-- `SLIDE_CACHE_DIR=/data/slides`：Go 固定缓存根目录。
+- `SLIDE_CACHE_DIR=/data/slides`：Backend、Worker、Go Parser 的共享标准缓存根目录。
+- `SLIDE_INGRESS_DIR=/data/slide-ingress`：Backend 接收 MultipartFile 的临时目录。
 - Go formats/health 超时 5 秒，metadata/thumbnail 30 秒，tile 15 秒。
 - Go Parser 健康检查失败不会阻止 Worker 启动；SVS 仍由 OpenSlide 处理。
 

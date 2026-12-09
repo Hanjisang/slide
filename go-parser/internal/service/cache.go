@@ -1,11 +1,12 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,7 +42,11 @@ func NewParserCache(root string, ttl time.Duration, maxItems int, parserRegistry
 	if maxItems <= 0 {
 		maxItems = 128
 	}
-	return &ParserCache{root: filepath.Clean(abs), ttl: ttl, maxItems: maxItems, registry: parserRegistry, entries: make(map[int64]*cacheEntry)}, nil
+	clean := filepath.Clean(abs)
+	if info, statErr := os.Lstat(clean); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("SLIDE_CACHE_DIR_MUST_NOT_BE_SYMLINK")
+	}
+	return &ParserCache{root: clean, ttl: ttl, maxItems: maxItems, registry: parserRegistry, entries: make(map[int64]*cacheEntry)}, nil
 }
 
 func (c *ParserCache) Get(slideID int64) (*cacheEntry, error) {
@@ -67,7 +72,7 @@ func (c *ParserCache) Get(slideID int64) (*cacheEntry, error) {
 	header, err := parser.GetHeaderInfoFunc()
 	if err != nil {
 		closeImageParser(parser)
-		return nil, err
+		return nil, fmt.Errorf("PARSER_METADATA_FAILED: %w", err)
 	}
 	created := &cacheEntry{key: key, parser: parser, capability: capability, header: header, lastUsed: now}
 
@@ -139,39 +144,110 @@ func (c *ParserCache) resolve(slideID int64) (string, os.FileInfo, error) {
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", nil, errors.New("slide path escapes cache root")
 	}
-	entries, err := os.ReadDir(dir)
+	dirInfo, err := os.Lstat(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return "", nil, errors.New("SLIDE_NOT_CACHED")
+			return "", nil, errors.New("LOCAL_FILE_MISSING")
 		}
-		return "", nil, err
+		return "", nil, fmt.Errorf("LOCAL_FILE_PREPARE_FAILED: %w", err)
 	}
-	type candidate struct {
-		path string
-		info os.FileInfo
+	if dirInfo.Mode()&os.ModeSymlink != 0 || !dirInfo.IsDir() {
+		return "", nil, errors.New("LOCAL_FILE_NOT_REGULAR")
 	}
-	files := make([]candidate, 0, len(entries))
-	for _, entry := range entries {
-		if entry.Type()&os.ModeSymlink != 0 || !entry.Type().IsRegular() {
-			continue
-		}
-		info, infoErr := entry.Info()
-		if infoErr != nil || info.Size() <= 0 {
-			continue
-		}
-		files = append(files, candidate{path: filepath.Join(dir, entry.Name()), info: info})
-	}
-	if len(files) == 0 {
-		return "", nil, errors.New("SLIDE_NOT_CACHED")
-	}
-	sort.Slice(files, func(i, j int) bool { return files[i].info.ModTime().After(files[j].info.ModTime()) })
-	resolved, err := filepath.EvalSymlinks(files[0].path)
+	manifestPath := filepath.Join(dir, "manifest.json")
+	manifestInfo, err := os.Lstat(manifestPath)
 	if err != nil {
-		return "", nil, err
+		if os.IsNotExist(err) {
+			return c.resolveStandardSource(dir)
+		}
+		return "", nil, fmt.Errorf("LOCAL_FILE_PREPARE_FAILED: %w", err)
 	}
-	rel, err = filepath.Rel(c.root, resolved)
+	if manifestInfo.Mode()&os.ModeSymlink != 0 || !manifestInfo.Mode().IsRegular() {
+		return "", nil, errors.New("LOCAL_FILE_NOT_REGULAR")
+	}
+	manifestFile, err := os.Open(manifestPath)
+	if err != nil {
+		return "", nil, fmt.Errorf("LOCAL_FILE_PREPARE_FAILED: %w", err)
+	}
+	defer manifestFile.Close()
+	var manifest struct {
+		SlideID    int64  `json:"slideId"`
+		SourceFile string `json:"sourceFile"`
+		Extension  string `json:"extension"`
+		Size       int64  `json:"size"`
+		MD5        string `json:"md5"`
+	}
+	if err := json.NewDecoder(io.LimitReader(manifestFile, 64*1024)).Decode(&manifest); err != nil {
+		return "", nil, fmt.Errorf("LOCAL_FILE_NOT_REGULAR: invalid manifest: %w", err)
+	}
+	extension := strings.ToLower(manifest.Extension)
+	if manifest.SlideID != slideID || manifest.SourceFile != "source."+extension || filepath.Base(manifest.SourceFile) != manifest.SourceFile || !isStandardSourceName(manifest.SourceFile) {
+		return "", nil, errors.New("LOCAL_FILE_NOT_REGULAR: invalid manifest fields")
+	}
+	path := filepath.Join(dir, manifest.SourceFile)
+	return c.resolveSource(path, manifest.Size, true)
+}
+
+func (c *ParserCache) resolveStandardSource(dir string) (string, os.FileInfo, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", nil, fmt.Errorf("LOCAL_FILE_PREPARE_FAILED: %w", err)
+	}
+	var candidates []string
+	for _, entry := range entries {
+		if isStandardSourceName(entry.Name()) {
+			candidates = append(candidates, filepath.Join(dir, entry.Name()))
+		}
+	}
+	if len(candidates) == 0 {
+		return "", nil, errors.New("LOCAL_FILE_MISSING")
+	}
+	if len(candidates) != 1 {
+		return "", nil, errors.New("LOCAL_FILE_NOT_REGULAR: multiple standard source files")
+	}
+	return c.resolveSource(candidates[0], 0, false)
+}
+
+func isStandardSourceName(name string) bool {
+	if filepath.Base(name) != name || !strings.HasPrefix(name, "source.") {
+		return false
+	}
+	extension := strings.TrimPrefix(name, "source.")
+	if extension == "" || len(extension) > 20 {
+		return false
+	}
+	for _, char := range extension {
+		if (char < 'a' || char > 'z') && (char < '0' || char > '9') {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *ParserCache) resolveSource(path string, expectedSize int64, verifySize bool) (string, os.FileInfo, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", nil, errors.New("LOCAL_FILE_MISSING")
+		}
+		return "", nil, fmt.Errorf("LOCAL_FILE_PREPARE_FAILED: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return "", nil, errors.New("LOCAL_FILE_NOT_REGULAR")
+	}
+	if verifySize && (expectedSize <= 0 || info.Size() != expectedSize) {
+		return "", nil, fmt.Errorf("LOCAL_FILE_SIZE_MISMATCH: expected %d, got %d", expectedSize, info.Size())
+	}
+	if !verifySize && info.Size() <= 0 {
+		return "", nil, errors.New("LOCAL_FILE_SIZE_MISMATCH: local source is empty")
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", nil, fmt.Errorf("LOCAL_FILE_PREPARE_FAILED: %w", err)
+	}
+	rel, err := filepath.Rel(c.root, resolved)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", nil, fmt.Errorf("resolved path escapes cache root")
 	}
-	return resolved, files[0].info, nil
+	return resolved, info, nil
 }

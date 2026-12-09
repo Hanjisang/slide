@@ -24,7 +24,9 @@ Mock/医院 MySQL
 ## 切片链路
 
 ```text
-上传 -> Spring Boot MD5/扩展名限制 -> MinIO pathology-original
+上传 -> Spring Boot ingress 临时文件 + MD5/扩展名限制
+     -> /data/slides/{slideId}/source.ext + manifest.json（原子发布）
+     -> StorageProvider -> StorageTarget 持久化
      -> slide_file: PARSING -> slide-worker Adapter
      -> OpenSlide 元数据 -> slide_file: READY
 Browser -> /api/slides/{id}/tiles/{level}/{x}/{y}
@@ -33,13 +35,13 @@ Browser -> /api/slides/{id}/tiles/{level}/{x}/{y}
                                   +-> KFB/TMAP/MDSX/DMETRIX/FENLAN/ZYP/SDPC/CSP/HWP/TRON -> Go Parser
 ```
 
-Worker 将 MinIO 对象缓存到 `slide_cache:/data/slides/{slideId}`。Go Parser 以只读方式挂载同一 volume，不重复下载对象；HWP/TRON 由私有 `go-parser-vendor` 镜像从镜像内路径动态加载 SDK，普通 `go-parser` 镜像不含厂家文件。
+Backend、Worker 与 Go Parser 共享 `slide_cache`。`SlideMaterializationService` 是外部存储到本地标准文件的唯一 seam：上传时直接发布本地 source，缓存丢失时按 `storage_target_id` 经 `StorageProvider.read()` 恢复。Worker 与 Go Parser 只读取 manifest 指定的 `source.ext`，不理解 endpoint、bucket、objectKey、basePath 或凭据；Go Parser 挂载保持只读。HWP/TRON 由私有 `go-parser-vendor` 镜像从镜像内路径动态加载 SDK，普通 `go-parser` 镜像不含厂家文件。
 
 ## v0.3 Parser 服务
 
 Go Parser 使用 `net/http` 提供 health、formats、analyze、thumbnail、label、macro 和 tile API。Registry 只把有构造器的格式交给解析器，格式扩展名只是路由入口，解析器仍需校验 header/magic 和元数据。
 
-ParserCache 的键包含路径、文件大小和 mtime，TTL 30 分钟，最多 128 项。每个切片条目有独立互斥锁；不同切片可以并发。浏览器层级统一为低分辨率 0 到高分辨率 maxLevel，Tile 统一输出 256 x 256 JPEG，边缘白色补齐。
+ParserCache 只接受 manifest 指定且大小一致的标准 `source.ext`；`.part`、manifest 自身和其他辅助文件不会被选为切片。缓存键包含路径、文件大小和 mtime，TTL 30 分钟，最多 128 项。每个切片条目有独立互斥锁；不同切片可以并发。浏览器层级统一为低分辨率 0 到高分辨率 maxLevel，Tile 统一输出 256 x 256 JPEG，边缘白色补齐。
 
 Go 镜像基于 Debian/glibc 并启用 CGO，以兼容 HWP/TRON Linux SDK；普通 `runtime` target 不含 SDK，私有 `vendor` target 将两份 Linux `.so` 写入镜像并在运行时 `dlopen`。CSP 是纯 Go 分段读取实现。详细边界见 `docs/v0.3-parser-architecture.md`。
 
@@ -60,7 +62,7 @@ ReportService -> ReportPackageBuilder -> ReportExporter -> ReportSender
 
 Spring Scheduler 承担上传时间归档、每日/每周备份、上报计划、失败重试和告警扫描，不引入 MQ、Quartz 或工作流。
 
-`slide-worker` 将原始对象下载到持久缓存。Spring Boot 不加载任何厂商 DLL/SO/SDK。
+Backend 负责持久化与本地物化；`slide-worker` 不访问对象存储。Spring Boot 不加载任何厂商 DLL/SO/SDK。
 
 ## 安全边界
 

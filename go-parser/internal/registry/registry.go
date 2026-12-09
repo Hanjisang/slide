@@ -96,7 +96,7 @@ func (r *Registry) Formats() []Capability {
 func (r *Registry) Open(path string) (parser types.ImageParser, capability Capability, err error) {
 	item, ok := r.byExtension[strings.ToLower(filepath.Ext(path))]
 	if !ok {
-		return nil, Capability{}, errors.New("UNSUPPORTED_FORMAT")
+		return nil, Capability{}, errors.New("PARSER_UNSUPPORTED_FORMAT")
 	}
 	if item.newParser == nil {
 		return nil, item.Capability, fmt.Errorf("%s: %s", item.Status, item.Missing)
@@ -104,22 +104,22 @@ func (r *Registry) Open(path string) (parser types.ImageParser, capability Capab
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			parser = nil
-			err = fmt.Errorf("%s parser panic: %v", item.Format, recovered)
+			err = fmt.Errorf("PARSER_INIT_FAILED: %s parser panic: %v", item.Format, recovered)
 			_ = debug.Stack()
 		}
 	}()
 	parser, err = item.newParser(streamer.NewFile(path, binary.LittleEndian))
 	if err != nil {
-		return nil, item.Capability, fmt.Errorf("%s parser initialization failed: %w", item.Format, err)
+		return nil, item.Capability, fmt.Errorf("PARSER_INIT_FAILED: %s parser initialization failed: %w", item.Format, err)
 	}
 	header, err := parser.GetHeaderInfoFunc()
 	if err != nil {
 		closeParser(parser)
-		return nil, item.Capability, fmt.Errorf("%s metadata failed: %w", item.Format, err)
+		return nil, item.Capability, fmt.Errorf("PARSER_METADATA_FAILED: %s metadata failed: %w", item.Format, err)
 	}
 	if err := validateHeader(header); err != nil {
 		closeParser(parser)
-		return nil, item.Capability, fmt.Errorf("%s invalid metadata: %w", item.Format, err)
+		return nil, item.Capability, fmt.Errorf("PARSER_METADATA_FAILED: %s invalid metadata: %w", item.Format, err)
 	}
 	return parser, item.Capability, nil
 }

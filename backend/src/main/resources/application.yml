@@ -31,6 +31,7 @@ app:
     access-key: ${MINIO_ACCESS_KEY:minioadmin}
     secret-key: ${MINIO_SECRET_KEY:minioadmin123}
   slide-worker-url: ${SLIDE_WORKER_URL:http://localhost:8000}
+  slide-cache-dir: ${SLIDE_CACHE_DIR:./data/slides}
+  slide-ingress-dir: ${SLIDE_INGRESS_DIR:./data/slide-ingress}
   report-dir: ${REPORT_DIR:./data/reports}
   mock-report-url: ${MOCK_REPORT_URL:http://localhost:8080/api/mock-report/receive}
-
