@@ -57,14 +57,17 @@ public class ReportPlanService {
         String cron=body.get("cronExpression")==null?null:String.valueOf(body.get("cronExpression")).trim();
         if("CRON".equals(frequency)){if(cron==null||cron.isBlank())throw new BizException("CRON 计划必须填写 cronExpression");parseCron(cron);}
         LocalTime executionTime=parseTime(body.getOrDefault("executionTime", "02:00:00"));
-        boolean enabled=bool(body.getOrDefault("enabled",true));LocalDateTime next=enabled?next(frequency,cron,executionTime,LocalDateTime.now()):null;
+        int scheduleDay = body.containsKey("scheduleDay") ? Math.toIntExact(number(body, "scheduleDay")) : 1;
+        if (scheduleDay < 1 || scheduleDay > ("WEEKLY".equals(frequency) ? 7 : 31)) throw new BizException("执行日无效");
+        boolean enabled=bool(body.getOrDefault("enabled",true));
+        LocalDateTime next=enabled?next(frequency,cron,executionTime,LocalDateTime.now(),scheduleDay):null;
         if(id==null){
-            jdbc.update("INSERT INTO report_plan(name,template_id,spec_id,frequency_type,cron_expression,execution_time,priority,max_retry,retry_policy,execution_timeout_minutes,concurrency_policy,enabled,next_run_time,execution_mode,period_type) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    name,templateId,specId,frequency,cron,executionTime,priority(body),body.getOrDefault("maxRetry",4),body.getOrDefault("retryPolicy","FIXED"),body.getOrDefault("executionTimeoutMinutes",60),body.getOrDefault("concurrencyPolicy","QUEUE"),enabled,next,mode,period);
+            jdbc.update("INSERT INTO report_plan(name,template_id,spec_id,frequency_type,cron_expression,execution_time,priority,max_retry,retry_policy,execution_timeout_minutes,concurrency_policy,enabled,next_run_time,execution_mode,period_type,schedule_day) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    name,templateId,specId,frequency,cron,executionTime,priority(body),body.getOrDefault("maxRetry",4),body.getOrDefault("retryPolicy","FIXED"),body.getOrDefault("executionTimeoutMinutes",60),body.getOrDefault("concurrencyPolicy","QUEUE"),enabled,next,mode,period,scheduleDay);
             return jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
         }
-        if(jdbc.update("UPDATE report_plan SET name=?,template_id=?,spec_id=?,frequency_type=?,cron_expression=?,execution_time=?,priority=?,max_retry=?,retry_policy=?,execution_timeout_minutes=?,concurrency_policy=?,enabled=?,next_run_time=?,execution_mode=?,period_type=? WHERE id=?",
-                name,templateId,specId,frequency,cron,executionTime,priority(body),body.getOrDefault("maxRetry",4),body.getOrDefault("retryPolicy","FIXED"),body.getOrDefault("executionTimeoutMinutes",60),body.getOrDefault("concurrencyPolicy","QUEUE"),enabled,next,mode,period,id)==0)throw new BizException("上报计划不存在");
+        if(jdbc.update("UPDATE report_plan SET name=?,template_id=?,spec_id=?,frequency_type=?,cron_expression=?,execution_time=?,priority=?,max_retry=?,retry_policy=?,execution_timeout_minutes=?,concurrency_policy=?,enabled=?,next_run_time=?,execution_mode=?,period_type=?,schedule_day=? WHERE id=?",
+                name,templateId,specId,frequency,cron,executionTime,priority(body),body.getOrDefault("maxRetry",4),body.getOrDefault("retryPolicy","FIXED"),body.getOrDefault("executionTimeoutMinutes",60),body.getOrDefault("concurrencyPolicy","QUEUE"),enabled,next,mode,period,scheduleDay,id)==0)throw new BizException("上报计划不存在");
         return id;
     }
 
@@ -87,7 +90,7 @@ public class ReportPlanService {
                     enqueue(plan, slot);
                     String frequency = String.valueOf(plan.get("frequency_type"));
                     jdbc.update("UPDATE report_plan SET last_run_time=NOW(),next_run_time=? WHERE id=? AND next_run_time=?",
-                            next(frequency, (String)plan.get("cron_expression"), parseTime(plan.get("execution_time")), slot), id(plan), slot);
+                            next(frequency, (String)plan.get("cron_expression"), parseTime(plan.get("execution_time")), slot, scheduleDay(plan)), id(plan), slot);
                 } else execute(plan);
             } catch(Exception ex) {
                 alerts.emit("REPORT_PLAN_FAILED","WARNING","REPORT_PLAN",id(plan),"上报计划执行失败");
@@ -122,16 +125,36 @@ public class ReportPlanService {
     }
 
     private void advance(Map<String,Object> plan){String frequency=String.valueOf(plan.get("frequency_type"));String cron=plan.get("cron_expression")==null?null:String.valueOf(plan.get("cron_expression"));
-        jdbc.update("UPDATE report_plan SET last_run_time=NOW(),next_run_time=? WHERE id=?",next(frequency,cron,parseTime(plan.get("execution_time")),LocalDateTime.now()),id(plan));}
+        jdbc.update("UPDATE report_plan SET last_run_time=NOW(),next_run_time=? WHERE id=?",next(frequency,cron,parseTime(plan.get("execution_time")),LocalDateTime.now(),scheduleDay(plan)),id(plan));}
     private Map<String,Object> find(long id){List<Map<String,Object>> rows=jdbc.queryForList("SELECT * FROM report_plan WHERE id=?",id);
         if(rows.isEmpty())throw new BizException("上报计划不存在");return rows.getFirst();}
-    private LocalDateTime next(String frequency,String cron,LocalTime executionTime,LocalDateTime now){return switch(frequency){
-        case "MANUAL"->null;case "HOURLY"->now.plusHours(1).withMinute(0).withSecond(0).withNano(0);
-        case "DAILY"->nextAt(now,executionTime,now.toLocalDate().plusDays(1));
-        case "WEEKLY"->nextAt(now,executionTime,now.toLocalDate().plusWeeks(1));
-        case "MONTHLY"->nextAt(now,executionTime,now.toLocalDate().plusMonths(1));
-        case "CRON"->parseCron(cron).next(now);default->throw new BizException("frequencyType 无效");};}
-    private LocalDateTime nextAt(LocalDateTime now,LocalTime time,java.time.LocalDate date){LocalDateTime candidate=date.atTime(time==null?LocalTime.MIDNIGHT:time);return candidate.isAfter(now)?candidate:candidate.plusDays(1);}
+    private int scheduleDay(Map<String,Object> plan) {
+        return plan.get("schedule_day") instanceof Number n ? n.intValue() : 1;
+    }
+    LocalDateTime next(String frequency,String cron,LocalTime time,LocalDateTime now,int day) {
+        return switch (frequency) {
+            case "MANUAL" -> null;
+            case "HOURLY" -> now.plusHours(1).withMinute(0).withSecond(0).withNano(0);
+            case "DAILY" -> {
+                var candidate = now.toLocalDate().atTime(time);
+                yield candidate.isAfter(now) ? candidate : candidate.plusDays(1);
+            }
+            case "WEEKLY" -> {
+                var weekday = java.time.DayOfWeek.of(day);
+                var candidate = now.toLocalDate().with(java.time.temporal.TemporalAdjusters.nextOrSame(weekday)).atTime(time);
+                yield candidate.isAfter(now) ? candidate : candidate.plusWeeks(1);
+            }
+            case "MONTHLY" -> {
+                var month = java.time.YearMonth.from(now);
+                var candidate = month.atDay(Math.min(day, month.lengthOfMonth())).atTime(time);
+                if (candidate.isAfter(now)) yield candidate;
+                var following = month.plusMonths(1);
+                yield following.atDay(Math.min(day, following.lengthOfMonth())).atTime(time);
+            }
+            case "CRON" -> parseCron(cron).next(now);
+            default -> throw new BizException("frequencyType 无效");
+        };
+    }
     private CronExpression parseCron(String value){try{return CronExpression.parse(value);}catch(IllegalArgumentException ex){throw new BizException("Cron 表达式无效: "+ex.getMessage());}}
     private long id(Map<String,Object> row){return ((Number)row.get("id")).longValue();}
     private String text(Map<String,Object> body,String key){String value=body.get(key)==null?"":String.valueOf(body.get(key)).trim();if(value.isEmpty())throw new BizException(key+" 不能为空");return value;}

@@ -14,21 +14,21 @@ import java.util.Map;
 
 @Component
 public class S3StorageProvider implements StorageProvider {
+    private final FileStorageProvider files;
+
+    S3StorageProvider(FileStorageProvider files) {
+        this.files = files;
+    }
+
     @Override
     public void upload(StorageTarget target, String objectKey, InputStream input, long size, String contentType) {
-        ensureS3(target);
-        try {
-            MinioClient client = client(target);
-            ensureBucket(client, target.bucket());
-            client.putObject(PutObjectArgs.builder().bucket(target.bucket()).object(key(target, objectKey))
-                    .stream(input, size, -1).contentType(contentType == null ? "application/octet-stream" : contentType).build());
-        } catch (Exception ex) {
-            throw new BizException("对象上传失败: " + ex.getMessage());
-        }
+        if (!isFile(target) || !target.enabled()) throw new BizException("仅允许写入已启用的文件存储目标");
+        files.upload(target, objectKey, input, size);
     }
 
     @Override
     public InputStream read(StorageTarget target, String objectKey) {
+        if (isFile(target)) return files.read(target, objectKey);
         ensureS3(target);
         try {
             MinioClient client = client(target);
@@ -59,15 +59,13 @@ public class S3StorageProvider implements StorageProvider {
 
     @Override
     public void delete(StorageTarget target, String objectKey) {
-        try {
-            client(target).removeObject(RemoveObjectArgs.builder().bucket(target.bucket()).object(key(target, objectKey)).build());
-        } catch (Exception ex) {
-            throw new BizException("对象删除失败: " + ex.getMessage());
-        }
+        if (!isFile(target)) return; // Preserve legacy objects during migration.
+        files.delete(target, objectKey);
     }
 
     @Override
     public boolean exists(StorageTarget target, String objectKey) {
+        if (isFile(target)) return files.exists(target, objectKey);
         try {
             client(target).statObject(StatObjectArgs.builder().bucket(target.bucket()).object(key(target, objectKey)).build());
             return true;
@@ -78,6 +76,7 @@ public class S3StorageProvider implements StorageProvider {
 
     @Override
     public FileMetadata metadata(StorageTarget target, String objectKey) {
+        if (isFile(target)) return files.metadata(target, objectKey);
         try {
             StatObjectResponse stat = client(target).statObject(StatObjectArgs.builder().bucket(target.bucket()).object(key(target, objectKey)).build());
             MessageDigest digest = MessageDigest.getInstance("MD5");
@@ -90,21 +89,8 @@ public class S3StorageProvider implements StorageProvider {
         }
     }
 
-    public void ensureBucket(StorageTarget target) {
-        try { ensureBucket(client(target), target.bucket()); }
-        catch (Exception ex) { throw new BizException("Bucket 初始化失败: " + ex.getMessage()); }
-    }
-
-    public Map<String,Object> usage(StorageTarget target){
-        try{long bytes=0,objects=0;MinioClient client=client(target);ensureBucket(client,target.bucket());
-            for(Result<io.minio.messages.Item> result:client.listObjects(ListObjectsArgs.builder().bucket(target.bucket()).recursive(true).build())){
-                io.minio.messages.Item item=result.get();bytes+=item.size();objects++;}
-            Map<String,Object> usage=new LinkedHashMap<>();usage.put("usedBytes",bytes);usage.put("objectCount",objects);
-            usage.put("capacityBytes","UNKNOWN");usage.put("availableBytes","UNKNOWN");return usage;
-        }catch(Exception ex){throw new BizException("存储统计失败: "+ex.getMessage());}
-    }
-
     public Map<String,Object> probe(StorageTarget target){
+        if (isFile(target)) return files.probe(target);
         ensureS3(target);
         try {
             long bytes=0,objects=0;
@@ -119,10 +105,36 @@ public class S3StorageProvider implements StorageProvider {
         } catch(Exception ex){throw ex instanceof BizException biz?biz:new BizException("存储探测失败: "+ex.getMessage());}
     }
 
-    private void ensureBucket(MinioClient client, String bucket) throws Exception {
-        if (!client.bucketExists(BucketExistsArgs.builder().bucket(bucket).build())) {
-            client.makeBucket(MakeBucketArgs.builder().bucket(bucket).build());
+    long migrate(StorageTarget source, StorageTarget destination) {
+        ensureS3(source);
+        String base = key(source, "");
+        long copied = 0;
+        try {
+            var objects = client(source).listObjects(ListObjectsArgs.builder().bucket(source.bucket())
+                    .prefix(base).recursive(true).build());
+            for (var result : objects) {
+                var item = result.get();
+                if (item.isDir()) continue;
+                String object = item.objectName().substring(base.length());
+                FileMetadata expected = metadata(source, object);
+                if (!files.exists(destination, object)) {
+                    try (var input = read(source, object)) {
+                        files.upload(destination, object, input, expected.size());
+                    }
+                }
+                if (!expected.equals(files.metadata(destination, object))) {
+                    throw new BizException("迁移目标内容与源对象不一致");
+                }
+                copied++;
+            }
+            return copied;
+        } catch (Exception ex) {
+            throw ex instanceof BizException biz ? biz : new BizException("读取旧对象并迁移失败");
         }
+    }
+
+    private boolean isFile(StorageTarget target) {
+        return "FILE".equalsIgnoreCase(target.storageType());
     }
 
     private MinioClient client(StorageTarget target) {

@@ -202,7 +202,7 @@ CREATE TABLE IF NOT EXISTS backup_task (
 );
 CREATE TABLE IF NOT EXISTS report_plan (
   id BIGINT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(100) NOT NULL, template_id BIGINT, frequency_type VARCHAR(20) NOT NULL,
-  execution_mode VARCHAR(24) NOT NULL DEFAULT 'GENERATE_AND_SEND', period_type VARCHAR(20),
+  execution_mode VARCHAR(24) NOT NULL DEFAULT 'GENERATE_AND_SEND', period_type VARCHAR(20), schedule_day INT NOT NULL DEFAULT 1,
   cron_expression VARCHAR(100), execution_time TIME, spec_id BIGINT, priority INT NOT NULL DEFAULT 5, max_retry INT NOT NULL DEFAULT 4,
   retry_policy VARCHAR(30) NOT NULL DEFAULT 'FIXED', execution_timeout_minutes INT NOT NULL DEFAULT 60,
   concurrency_policy VARCHAR(20) NOT NULL DEFAULT 'QUEUE', enabled TINYINT NOT NULL DEFAULT 1, last_run_time DATETIME, next_run_time DATETIME,

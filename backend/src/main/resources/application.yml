@@ -33,5 +33,6 @@ app:
   slide-worker-url: ${SLIDE_WORKER_URL:http://localhost:8000}
   slide-cache-dir: ${SLIDE_CACHE_DIR:./data/slides}
   slide-ingress-dir: ${SLIDE_INGRESS_DIR:./data/slide-ingress}
+  storage-root: ${STORAGE_ROOT:./data/storage}
   report-dir: ${REPORT_DIR:./data/reports}
   mock-report-url: ${MOCK_REPORT_URL:http://localhost:8080/api/mock-report/receive}

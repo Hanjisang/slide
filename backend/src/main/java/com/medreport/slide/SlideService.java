@@ -4,17 +4,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.medreport.common.BizException;
 import com.medreport.file.FileAssetService;
 import com.medreport.slide.file.SlideFileService;
-import com.medreport.slide.storage.S3StorageProvider;
 import com.medreport.slide.storage.StorageProvider;
 import com.medreport.slide.storage.StorageTarget;
 import com.medreport.slide.storage.StorageTargetService;
 import com.medreport.slide.worker.SlideWorkerClient;
 import com.medreport.system.AuditService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
-import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -29,9 +23,7 @@ import java.util.Set;
 import java.util.UUID;
 
 @Service
-@Order(10)
-public class SlideService implements ApplicationRunner {
-    private static final Logger log = LoggerFactory.getLogger(SlideService.class);
+public class SlideService {
     private static final Set<String> ALLOWED = Set.of("svs", "tmap", "kfb", "tron", "mdsx", "sdpc", "dmetrix", "fenlan", "zyp", "hwp", "csp");
 
     private final JdbcTemplate jdbc;
@@ -58,20 +50,6 @@ public class SlideService implements ApplicationRunner {
         this.materialization = materialization;
     }
 
-    @Override
-    public void run(ApplicationArguments args) {
-        try {
-            if (storage instanceof S3StorageProvider s3) {
-                for (Map<String, Object> row : targets.listSafe()) {
-                    if (Boolean.TRUE.equals(asBoolean(row.get("enabled")))) {
-                        s3.ensureBucket(targets.find(((Number) row.get("id")).longValue()));
-                    }
-                }
-            }
-        } catch (Exception ex) {
-            log.warn("Storage target initialization deferred: {}", ex.getMessage());
-        }
-    }
 
     public long upload(long caseId, String slideNo, MultipartFile file) {
         if (file.isEmpty()) throw new BizException("请选择切片文件");
@@ -193,7 +171,4 @@ public class SlideService implements ApplicationRunner {
         return ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
     }
 
-    private boolean asBoolean(Object value) {
-        return value instanceof Boolean b ? b : value instanceof Number n && n.intValue() != 0;
-    }
 }

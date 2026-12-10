@@ -15,21 +15,12 @@ public class DemoDataInitializer implements ApplicationRunner {
     private final JdbcTemplate jdbc;
     private final SecretCipher cipher;
     private final String sourceJdbcUrl;
-    private final String minioEndpoint;
-    private final String minioAccessKey;
-    private final String minioSecretKey;
 
     public DemoDataInitializer(JdbcTemplate jdbc, SecretCipher cipher,
-                               @Value("${MOCK_SOURCE_JDBC_URL:jdbc:mysql://localhost:3306/mock_hospital?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}") String sourceJdbcUrl,
-                               @Value("${app.minio.endpoint}") String minioEndpoint,
-                               @Value("${app.minio.access-key}") String minioAccessKey,
-                               @Value("${app.minio.secret-key}") String minioSecretKey) {
+                               @Value("${MOCK_SOURCE_JDBC_URL:jdbc:mysql://localhost:3306/mock_hospital?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}") String sourceJdbcUrl) {
         this.jdbc = jdbc;
         this.cipher = cipher;
         this.sourceJdbcUrl = sourceJdbcUrl;
-        this.minioEndpoint = minioEndpoint;
-        this.minioAccessKey = minioAccessKey;
-        this.minioSecretKey = minioSecretKey;
     }
 
     @Override
@@ -41,9 +32,9 @@ public class DemoDataInitializer implements ApplicationRunner {
         }
         createDemoUser(encoder, "operator", "Operator@123", "演示操作员", "OPERATOR");
         createDemoUser(encoder, "viewer", "Viewer@123", "演示查看者", "VIEWER");
-        createStorageTarget("默认对象存储", "pathology-original", "HOT");
-        createStorageTarget("默认归档存储", "pathology-archive", "ARCHIVE");
-        createStorageTarget("默认备份存储", "pathology-backup", "BACKUP");
+        createStorageTarget("默认文件存储", "HOT");
+        createStorageTarget("默认文件归档", "ARCHIVE");
+        createStorageTarget("默认文件备份", "BACKUP");
         Long hotId = jdbc.queryForObject("SELECT id FROM storage_target WHERE storage_class='HOT' AND enabled=1 ORDER BY id LIMIT 1", Long.class);
         jdbc.update("UPDATE slide_file SET storage_target_id=?,storage_class='HOT' WHERE storage_target_id IS NULL", hotId);
         if (jdbc.queryForObject("SELECT COUNT(*) FROM data_source_config WHERE code='MOCK_HIS'", Integer.class) == 0) {
@@ -74,12 +65,12 @@ public class DemoDataInitializer implements ApplicationRunner {
         }
     }
 
-    private void createStorageTarget(String name, String bucket, String storageClass) {
-        if (jdbc.queryForObject("SELECT COUNT(*) FROM storage_target WHERE name=?", Integer.class, name) == 0) {
+    private void createStorageTarget(String name, String storageClass) {
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM storage_target WHERE storage_type='FILE' AND storage_class=?", Integer.class, storageClass) == 0) {
             jdbc.update("""
-                    INSERT INTO storage_target(name,storage_type,endpoint,access_key_encrypted,secret_key_encrypted,bucket,base_path,storage_class,enabled)
-                    VALUES (?,'S3',?,?,?,?,?, ?,1)
-                    """, name, minioEndpoint, cipher.encrypt(minioAccessKey), cipher.encrypt(minioSecretKey), bucket, "", storageClass);
+                    INSERT INTO storage_target(name,storage_type,bucket,base_path,storage_class,enabled)
+                    VALUES (?,'FILE','','',?,1)
+                    """, name, storageClass);
         }
     }
 }

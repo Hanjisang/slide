@@ -37,7 +37,7 @@ public class StorageTargetController {
     @PostMapping("/{id}/test")
     @RequirePermission("SYSTEM_CONFIG")
     public ApiResponse<Map<String, Object>> test(@PathVariable long id) {
-        StorageTarget target = targets.find(id); storage.ensureBucket(target);
-        return ApiResponse.ok(Map.of("status", "UP", "bucket", target.bucket()));
+        StorageTarget target = targets.find(id);
+        return ApiResponse.ok(storage.probe(target));
     }
 }

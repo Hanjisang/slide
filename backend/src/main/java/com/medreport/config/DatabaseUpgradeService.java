@@ -57,6 +57,7 @@ public class DatabaseUpgradeService implements ApplicationRunner {
         plan.put("execution_timeout_minutes", "INT NOT NULL DEFAULT 60"); plan.put("concurrency_policy", "VARCHAR(20) NOT NULL DEFAULT 'QUEUE'");
         plan.put("execution_mode", "VARCHAR(24) NOT NULL DEFAULT 'GENERATE_AND_SEND'");
         plan.put("period_type", "VARCHAR(20)");
+        plan.put("schedule_day", "INT NOT NULL DEFAULT 1");
         upgrades.put("report_plan", plan);
 
         upgrades.put("alert_rule", Map.of(

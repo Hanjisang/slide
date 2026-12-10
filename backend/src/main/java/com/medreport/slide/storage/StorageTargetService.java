@@ -27,7 +27,7 @@ public class StorageTargetService {
     }
 
     public StorageTarget requireClass(String storageClass) {
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM storage_target WHERE storage_class=? AND enabled=1 ORDER BY id LIMIT 1",
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM storage_target WHERE storage_class=? AND enabled=1 AND storage_type='FILE' ORDER BY id LIMIT 1",
                 storageClass.toUpperCase(Locale.ROOT));
         if (rows.isEmpty()) throw new BizException("未配置可用的 " + storageClass + " 存储目标");
         return map(rows.getFirst());
@@ -44,16 +44,14 @@ public class StorageTargetService {
         String name = text(body, "name");
         String type = text(body, "storageType").toUpperCase(Locale.ROOT);
         String storageClass = text(body, "storageClass").toUpperCase(Locale.ROOT);
-        if (!List.of("S3", "FILE").contains(type)) throw new BizException("storageType 仅支持 S3/FILE");
+        if (!"FILE".equals(type)) throw new BizException("新配置仅支持 FILE，旧 S3 目标用于迁移读取");
         if (!List.of("HOT", "ARCHIVE", "BACKUP", "TEST").contains(storageClass)) throw new BizException("存储等级无效");
-        if (!"S3".equals(type)) throw new BizException("v0.2.0 当前仅开放 S3 存储目标");
-        String endpoint = text(body, "endpoint");
-        String bucket = text(body, "bucket");
+        String endpoint = null;
+        String bucket = "";
         String accessKey = body.get("accessKey") == null ? null : String.valueOf(body.get("accessKey"));
         String secretKey = body.get("secretKey") == null ? null : String.valueOf(body.get("secretKey"));
         boolean enabled = bool(body.getOrDefault("enabled", true));
         if (id == null) {
-            if (accessKey == null || secretKey == null) throw new BizException("新增 S3 目标必须提供 Access Key 和 Secret Key");
             jdbc.update("""
                     INSERT INTO storage_target(name,storage_type,endpoint,access_key_encrypted,secret_key_encrypted,bucket,base_path,storage_class,enabled)
                     VALUES (?,?,?,?,?,?,?,?,?)
@@ -61,7 +59,8 @@ public class StorageTargetService {
                     body.getOrDefault("basePath", ""), storageClass, enabled);
             return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
         }
-        Map<String, Object> current = jdbc.queryForMap("SELECT access_key_encrypted,secret_key_encrypted FROM storage_target WHERE id=?", id);
+        Map<String, Object> current = jdbc.queryForMap("SELECT storage_type,access_key_encrypted,secret_key_encrypted FROM storage_target WHERE id=?", id);
+        if (!"FILE".equals(current.get("storage_type"))) throw new BizException("旧目标必须通过迁移工具切换");
         jdbc.update("""
                 UPDATE storage_target SET name=?,storage_type=?,endpoint=?,access_key_encrypted=?,secret_key_encrypted=?,bucket=?,base_path=?,storage_class=?,enabled=? WHERE id=?
                 """, name, type, endpoint,
