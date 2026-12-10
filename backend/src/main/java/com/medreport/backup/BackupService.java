@@ -21,6 +21,24 @@ public class BackupService {
     private final JdbcTemplate jdbc;private final FileAssetService files;private final StorageTargetService targets;private final StorageProvider storage;
     public BackupService(JdbcTemplate jdbc,FileAssetService files,StorageTargetService targets,StorageProvider storage){this.jdbc=jdbc;this.files=files;this.targets=targets;this.storage=storage;}
 
+    public FileAssetService.DownloadFile download(long taskId) {
+        var rows = jdbc.queryForList("""
+                SELECT b.target_storage_id,b.target_object_key,b.target_md5,f.file_name
+                FROM backup_task b JOIN file_asset f ON f.id=b.file_id
+                WHERE b.id=? AND b.status='SUCCESS'
+                """, taskId);
+        if (rows.isEmpty()) throw new BizException(404, "未找到已校验的备份文件");
+        var copy = rows.getFirst();
+        var target = targets.find(((Number)copy.get("target_storage_id")).longValue());
+        String key = String.valueOf(copy.get("target_object_key"));
+        var metadata = storage.metadata(target, key);
+        if (!metadata.md5().equalsIgnoreCase(String.valueOf(copy.get("target_md5")))) {
+            throw new BizException("备份内容校验失败");
+        }
+        return new FileAssetService.DownloadFile(String.valueOf(copy.get("file_name")),
+                metadata.size(), storage.read(target, key));
+    }
+
     public Map<String,Object> backup(long fileId,Long targetId){
         Map<String,Object> file=files.find(fileId);StorageTarget source=targets.find(((Number)file.get("storage_target_id")).longValue());
         StorageTarget target=targetId==null?targets.requireClass("BACKUP"):targets.find(targetId);

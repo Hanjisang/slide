@@ -72,6 +72,7 @@ public class ReportPlanService {
 
     public long runNow(long id, boolean canSend, String operator){
         Map<String,Object> plan=find(id);
+        if (!bool(plan.get("enabled"))) throw new BizException("上报计划已停用");
         if ("GENERATE_ONLY".equals(plan.get("execution_mode"))) return enqueue(plan, LocalDateTime.now().withSecond(0).withNano(0), operator);
         if (!canSend || !bool(plan.get("send_authorized"))) throw new BizException(403, "执行发送计划需要上报发送权限");
         return execute(plan, LocalDateTime.now().withSecond(0).withNano(0), operator);

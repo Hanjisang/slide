@@ -211,6 +211,11 @@ public class ReportGatewayService {
             }
         } catch (java.io.IOException | RuntimeException ex) {
             ReportArchive.clean(exportDirectory);
+            Throwable cause = ex;
+            while (cause != null) {
+                if (cause instanceof BizException biz) throw biz;
+                cause = cause.getCause();
+            }
             throw new BizException("导出文件失败，请检查文件格式、编码及磁盘空间");
         }
         org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(

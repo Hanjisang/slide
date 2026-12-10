@@ -67,7 +67,8 @@ public class ReportPackageBuilder {
     }
 
     public List<Map<String,Object>> project(List<Map<String,Object>> records, List<Map<String,Object>> fields, String dataset) {
-        if (fields.isEmpty() || "PATHOLOGY_PACKAGE".equals(dataset)) return records;
+        if ("PATHOLOGY_PACKAGE".equals(dataset)) return records;
+        if (fields.isEmpty()) throw new BizException("规范未配置启用的上报字段");
         List<Map<String,Object>> result = new ArrayList<>();
         for (Map<String,Object> record : records) {
             Map<String,Object> source = record;

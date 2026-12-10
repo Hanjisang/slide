@@ -5,6 +5,13 @@ import com.medreport.common.ApiResponse;
 import com.medreport.system.AuditService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+
+import java.nio.charset.StandardCharsets;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -23,6 +30,16 @@ public class BackupController {
     @PostMapping("/files/{fileId}")public ApiResponse<Map<String,Object>> backup(@PathVariable long fileId,@RequestBody(required=false)Map<String,Object> body,HttpServletRequest request){
         Long target=body!=null&&body.get("targetStorageId") instanceof Number n?n.longValue():null;Map<String,Object> task=backups.backup(fileId,target);
         audit.log(request,"手动备份文件","文件管理",fileId,"SUCCESS",String.valueOf(task.get("id")));return ApiResponse.ok(task);}
+    @GetMapping("/tasks/{id}/download")
+    public ResponseEntity<InputStreamResource> download(@PathVariable long id) {
+        var copy = backups.download(id);
+        return ResponseEntity.ok().contentLength(copy.size())
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition
+                        .attachment().filename(copy.name(), StandardCharsets.UTF_8).build().toString())
+                .body(new InputStreamResource(copy.input()));
+    }
+
     @GetMapping("/policies")public ApiResponse<List<Map<String,Object>>> policies(){return ApiResponse.ok(jdbc.queryForList("SELECT * FROM backup_policy ORDER BY id DESC"));}
     @PostMapping("/policies")public ApiResponse<Map<String,Object>> policy(@RequestBody Map<String,Object> body){
         jdbc.update("INSERT INTO backup_policy(name,source_storage_id,target_storage_id,frequency,cron_expression,enabled) VALUES (?,?,?,?,?,?)",
