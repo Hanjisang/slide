@@ -1,0 +1,108 @@
+
+# Pass a token from the isolated review deployment. Do not use this against a deployed hospital.
+param([Parameter(Mandatory)][string]$Token)
+$ErrorActionPreference = 'Stop'
+$base='http://127.0.0.1:28585/api'
+$h=@{Authorization="Bearer $Token"}
+function Api($method,$path,$body=$null,$code=0) {
+ $p=@{Uri="$base$path";Method=$method;Headers=$h;TimeoutSec=20;SkipHttpErrorCheck=$true}
+ if($null -ne $body){$p.Body=$body|ConvertTo-Json -Depth 6;$p.ContentType='application/json'}
+ $r=Invoke-RestMethod @p
+ if($r.code -ne $code){throw "$method ${path}: expected $code, got $($r.code) $($r.message)"}
+ $r.data
+}
+$tag='GATE-'+[guid]::NewGuid().ToString('N').Substring(0,8)
+$dict=Api POST /governance/dictionaries @{dictType=$tag;name=$tag}
+$item=Api POST /governance/dictionary-items @{dictionaryId=$dict.id;sourceValue='A';targetValue='old'}
+$map=Api POST /governance/mapping-templates @{name=$tag;businessType='PATIENT';sourceSystem=$tag}
+$field=Api POST /governance/mapping-fields @{templateId=$map.id;sourceField='name';targetField='name';ruleType='DIRECT'}
+$rule=Api POST /governance/validation-rules @{businessType='PATIENT';fieldName='synthetic_gate';ruleType='NOT_NULL';errorMessage='synthetic';enabled=$false}
+$case=Api POST /configuration/pathology-cases @{pathologyNo=$tag;specimenName='old';caseStatus='CREATED'}
+$template=Api POST /configuration/report-templates @{name=$tag;reportType='PATHOLOGY';format='JSON';senderType='HTTP'}
+$srcBody=@{name=$tag;code=$tag;connectorType='DATABASE';systemType='HIS';databaseType='MYSQL';enabled=$false}
+$src=Api POST /data-sources $srcBody
+$taskBody=@{taskName=$tag;dataSourceId=$src.id;businessType='PATIENT';executionContent='SELECT 1';enabled=$false}
+$task=Api POST /collect-tasks $taskBody
+$specBody=@{specCode=$tag;specName=$tag;businessType='PATIENT';version='1.0';fileFormat='CSV';demo=$false}
+$spec=Api POST /report-specs $specBody
+$planBody=@{name=$tag;specId=$spec.id;frequencyType='MANUAL';periodType='PREVIOUS_DAY';executionMode='GENERATE_ONLY';enabled=$false}
+$plan=Api POST /report-plans $planBody
+$endpoint=Api POST /report-endpoints @{name=$tag;endpointUrl='http://localhost:8080/fixture';enabled=$false}
+function Update($path,$list,$id,$body,$property,$expected){
+ $null=Api POST "$path/$id" $body
+ $record=@(Api GET $list|Where-Object {$_.id -eq $id})[0]
+ if ($record.$property -ne $expected){throw "$path/$id persisted $($record.$property), expected $expected"}
+ "POST $path/{id} persisted $property"
+}
+Update /governance/dictionaries /governance/dictionaries $dict.id @{name="$tag-updated"} name "$tag-updated"
+Update /governance/dictionary-items /governance/dictionary-items $item.id @{targetValue='updated'} target_value updated
+Update /governance/mapping-templates /governance/mapping-templates $map.id @{name="$tag-updated"} name "$tag-updated"
+Update /governance/mapping-fields /governance/mapping-fields $field.id @{sortOrder=9} sort_order 9
+Update /governance/validation-rules /governance/validation-rules $rule.id @{errorMessage='updated'} error_message updated
+Update /configuration/pathology-cases /configuration/pathology-cases $case.id @{specimenName='updated'} specimen_name updated
+Update /configuration/report-templates /configuration/report-templates $template.id @{format='XML'} format XML
+$srcBody.name="$tag-updated"
+Update /data-sources /data-sources $src.id $srcBody name "$tag-updated"
+$null=Api POST "/data-sources/$($src.id)/status" @{enabled=$true}
+if(!(Api GET /data-sources | Where-Object {$_.id -eq $src.id -and $_.enabled})){throw 'Data source status failed'}
+'POST /data-sources/{id}/status persisted enabled'
+$taskBody.taskName="$tag-updated"
+Update /collect-tasks /collect-tasks $task.id $taskBody task_name "$tag-updated"
+$specBody.specName="$tag-updated"
+Update /report-specs /report-specs $spec.id $specBody spec_name "$tag-updated"
+$planBody.name="$tag-updated"
+Update /report-plans /report-plans $plan.id $planBody name "$tag-updated"
+Update /report-endpoints /report-endpoints $endpoint.id @{name="$tag-updated"} name "$tag-updated"
+$null=Api POST "/governance/dictionaries/$($dict.id)" @{} 400
+$null=Api POST "/configuration/pathology-cases/$($case.id)" @{} 400
+$null=Api POST "/report-specs/$($spec.id)" @{} 400
+'Empty-body validation confirmed on representative configuration routes'
+
+
+$patient=Api POST /medical-data/PATIENT @{sourceSystem=$tag;sourceId=$tag;patientNo=$tag;name='Synthetic';gender='M';age=151}
+$issue=@(Api GET /validation-errors|Where-Object {$_.business_id -eq $patient.id -and $_.field_name -eq 'age'})[0]
+if (!$issue){throw 'Expected quality issue'}
+$null=Api POST "/validation-errors/$($issue.id)/value" @{value=36;note='Synthetic gate'}
+$checked=Api POST "/validation-errors/$($issue.id)/revalidate"
+if (!$checked.passed){throw 'Correction did not pass'}
+$null=Api POST "/medical-data/PATIENT/$($patient.id)" @{age=37}
+$result=@(Api GET /medical-data/PATIENT | Where-Object {$_.id -eq $patient.id})[0]
+if ($result.age -ne 37){throw 'Medical edit did not persist'}
+'POST medical edit and quality correction persisted'
+$storageBody=@{name=$tag;storageType='FILE';storageClass='TEST';mountAlias='LEGACY';enabled=$true}
+$target=Api POST /storage-targets $storageBody
+$storageBody.name="$tag-updated"
+Update /storage-targets /storage-targets $target.id $storageBody name "$tag-updated"
+$ruleBody=@{name=$tag;yearFormat='yyyy';prefix='X';enabled=$false}
+$number=Api POST /pathology-number-rules $ruleBody
+$ruleBody.prefix='Y'
+Update /pathology-number-rules /pathology-number-rules $number.id $ruleBody prefix Y
+$loginPassword=[guid]::NewGuid().ToString('N')
+$user=Api POST /system/users @{username=$tag;password=$loginPassword;role='VIEWER'}
+Update /system/users /system/users $user.id @{displayName='Synthetic update';role='VIEWER';enabled=$true} display_name 'Synthetic update'
+$cfg=@(Api GET /system/configs)[0]
+$null=Api POST "/system/configs/$($cfg.id)" @{configValue=$cfg.config_value;description='Synthetic review config'}
+if (!(Api GET /system/configs | Where-Object {$_.id -eq $cfg.id -and $_.description -eq 'Synthetic review config'})){throw 'System config update did not persist'}
+'POST system config persisted description'
+$role=Api GET /system/roles | Where-Object {$_.role_code -eq 'VIEWER'} | Select-Object -First 1
+$null=Api POST "/system/roles/$($role.id)/permissions" @{permissions=@('DATA_VIEW')}
+$newRole=Api GET /system/roles | Where-Object {$_.id -eq $role.id} | Select-Object -First 1
+if (@($newRole.permissions).Count -ne 1 -or $newRole.permissions[0] -ne 'DATA_VIEW'){throw 'Role permissions did not persist'}
+'POST system role permissions persisted exact list'
+$adminHeaders=$h
+$viewer=Api POST /auth/login @{username=$tag;password=$loginPassword}
+$h=@{Authorization="Bearer $($viewer.token)"}
+$null=Api POST "/configuration/pathology-cases/$($case.id)" @{specimenName='unauthorized'} 403
+$null=Api POST "/configuration/report-templates/$($template.id)" @{format='ZIP'} 403
+$null=Api POST "/governance/dictionaries/$($dict.id)" @{name='unauthorized'} 403
+$null=Api POST "/system/users/$($user.id)" @{displayName='unauthorized';role='ADMIN';enabled=$true} 403
+$h=$adminHeaders
+'Viewer denied representative configuration, governance, and admin writes'
+$slides=@(Api GET /slides)
+if ($slides.Count -gt 0){
+ $fixture=$slides[0]
+ $null=Api POST "/slides/$($fixture.id)/rename" @{displayName="$tag.svs"}
+ $renamed=Api GET "/slides/$($fixture.id)"
+ if ($renamed.display_name -ne "$tag.svs"){throw 'Slide rename failed'}
+ 'POST slide rename persisted'
+}

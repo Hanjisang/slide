@@ -1,6 +1,9 @@
 package com.medreport.system;
 
 import com.medreport.common.ApiResponse;
+import com.medreport.auth.AuthInterceptor;
+import com.medreport.auth.PermissionService;
+import com.medreport.auth.TokenService;
 import com.medreport.common.BizException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,16 +22,21 @@ public class BusinessConfigController {
     );
     private final JdbcTemplate jdbc;
     private final AuditService audit;
+    private final PermissionService permissions;
 
-    public BusinessConfigController(JdbcTemplate jdbc, AuditService audit) { this.jdbc = jdbc; this.audit = audit; }
+    public BusinessConfigController(JdbcTemplate jdbc, AuditService audit, PermissionService permissions) {
+        this.jdbc = jdbc; this.audit = audit; this.permissions = permissions;
+    }
 
     @GetMapping("/{name}")
-    public ApiResponse<List<Map<String, Object>>> list(@PathVariable String name) {
-        Resource resource = resource(name); return ApiResponse.ok(jdbc.queryForList("SELECT * FROM " + resource.table() + " ORDER BY id DESC"));
+    public ApiResponse<List<Map<String, Object>>> list(@PathVariable String name, HttpServletRequest request) {
+        Resource resource = resource(name);
+        authorize(name,request,false); return ApiResponse.ok(jdbc.queryForList("SELECT * FROM " + resource.table() + " ORDER BY id DESC"));
     }
 
     @PostMapping("/{name}")
-    public ApiResponse<Map<String, Object>> create(@PathVariable String name, @RequestBody Map<String, Object> body) {
+    public ApiResponse<Map<String, Object>> create(@PathVariable String name, @RequestBody Map<String, Object> body, HttpServletRequest request) {
+        authorize(name,request,true);
         Resource resource = resource(name); Map<String, Object> data = sanitize(body, resource.fields());
         if ("pathology-cases".equals(name)) checkDuplicatePathology(data);
         List<String> fields = new ArrayList<>(data.keySet());
@@ -38,11 +46,24 @@ public class BusinessConfigController {
 
     @PostMapping("/{name}/{id}")
     public ApiResponse<Void> update(@PathVariable String name, @PathVariable long id, @RequestBody Map<String, Object> body, HttpServletRequest request) {
+        authorize(name,request,true);
         Resource resource = resource(name); Map<String, Object> data = sanitize(body, resource.fields()); List<String> fields = new ArrayList<>(data.keySet());
         Object[] args = Arrays.copyOf(fields.stream().map(data::get).toArray(), fields.size()+1); args[fields.size()] = id;
         jdbc.update("UPDATE " + resource.table() + " SET " + fields.stream().map(f -> f + "=?").collect(Collectors.joining(",")) + " WHERE id=?", args);
         audit.log(request, "修改业务配置", name.equals("pathology-cases") ? "数字切片" : "数据上报", id, "SUCCESS", name);
         return ApiResponse.ok();
+    }
+
+    private void authorize(String name, HttpServletRequest request, boolean write) {
+        var session = (TokenService.Session) request.getAttribute(AuthInterceptor.SESSION_ATTRIBUTE);
+        String permission = switch (name) {
+            case "pathology-cases" -> write ? "DATA_EDIT" : "SLIDE_VIEW";
+            case "report-templates" -> "REPORT_GENERATE";
+            default -> throw new BizException("不支持的配置资源");
+        };
+        if (session == null || !permissions.hasAny(session.role(), new String[]{permission})) {
+            throw new BizException(403, "权限不足");
+        }
     }
 
     private Resource resource(String name) { Resource result = RESOURCES.get(name); if (result == null) throw new BizException("不支持的配置资源"); return result; }

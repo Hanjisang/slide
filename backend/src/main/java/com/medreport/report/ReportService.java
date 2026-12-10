@@ -25,6 +25,7 @@ public class ReportService {
     private final ReportPackageBuilder packageBuilder;
     private final FileAssetService files;
     private final AlertService alerts;
+    private final String executorInstance = UUID.randomUUID().toString();
     private final String defaultEndpoint;
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.transaction.support.TransactionTemplate transactions;
@@ -136,7 +137,7 @@ public class ReportService {
                 endpoint = Path.of(path).toAbsolutePath().getParent().resolve("outbox").toString();
             }
             String execution = UUID.randomUUID().toString();
-            int claimed = claim(batchId, status, batch.get("retry_count"), execution, operator);
+            int claimed = claim(batchId, status, batch.get("retry_count"), execution, executorInstance);
             if (claimed == 0) throw new BizException("批次已由其他执行器领取");
             SendResult delivered;
             try {
@@ -154,11 +155,11 @@ public class ReportService {
         }
     }
 
-    private int claim(long id, String status, Object retries, String execution, String operator) {
+    private int claim(long id, String status, Object retries, String execution, String executor) {
         return jdbc.update("""
                 UPDATE report_batch SET status='REPORTING',next_retry_time=NULL,send_execution_id=?,send_executor=?
                 WHERE id=? AND status=? AND retry_count=? AND send_execution_id IS NULL
-                """, execution,operator,id,status,retries);
+                """, execution,executor,id,status,retries);
     }
 
     private void finish(Map<String,Object> batch, long id, String execution, String operator, SendResult result) {
