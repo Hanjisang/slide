@@ -264,7 +264,7 @@ public class ReportGatewayService {
                 UPDATE report_job j JOIN report_batch b ON b.id=j.batch_id
                 SET j.status=b.status,j.result_message=b.last_error,j.finished_at=NOW()
                 WHERE j.execution_mode='GENERATE_AND_SEND' AND j.send_authorized=1
-                  AND j.status IN ('READY','FAILED') AND j.status<>b.status AND b.status IN ('SUCCESS','FAILED')
+                  AND j.status IN ('READY','FAILED','DELIVERY_UNKNOWN') AND j.status<>b.status AND b.status IN ('SUCCESS','FAILED','DELIVERY_UNKNOWN')
                 """);
         var rows = jdbc.queryForList("""
                 SELECT * FROM report_job WHERE scheduled_at<=NOW()

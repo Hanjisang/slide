@@ -27,8 +27,9 @@ class StorageReferences implements ApplicationRunner {
                 UNION SELECT object_key FROM file_asset WHERE storage_target_id=? AND deleted=0
                 UNION SELECT v.object_key FROM file_version v JOIN file_asset f ON f.id=v.file_id
                   WHERE v.storage_target_id=? AND f.deleted=0
+                UNION SELECT target_object_key FROM archive_task WHERE target_storage_id=? AND status='SUCCESS'
                 UNION SELECT target_object_key FROM backup_task WHERE target_storage_id=? AND status='SUCCESS'
-                """, String.class, id, id, id, id, id);
+                """, String.class, id, id, id, id, id, id);
     }
 
     @Override

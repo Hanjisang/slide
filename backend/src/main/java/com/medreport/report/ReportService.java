@@ -160,7 +160,7 @@ public class ReportService {
     private SendFile materialize(long batchId, Map<String,Object> batch) {
         var assets = jdbc.queryForList("""
                 SELECT a.id,a.file_name,v.file_size,v.md5 FROM file_asset a
-                JOIN file_version v ON v.file_id=a.id AND v.version_no=1
+                LEFT JOIN file_version v ON v.file_id=a.id AND v.version_no=1
                 WHERE a.file_type='REPORT' AND a.business_id=? AND a.business_type=? AND a.deleted=0
                 ORDER BY a.id LIMIT 1
                 """, batchId, batch.get("report_type"));
@@ -171,6 +171,9 @@ public class ReportService {
             throw new BizException("找不到原批次文件");
         }
         var asset = assets.getFirst();
+        if (asset.get("md5") == null || asset.get("file_size") == null) {
+            throw new BizException("原始上报文件版本缺失，不能以其他版本替代");
+        }
         Path directory = null;
         try {
             var source = files.downloadVersion(((Number) asset.get("id")).longValue(), 1);
