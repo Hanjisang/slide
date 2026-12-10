@@ -21,9 +21,11 @@ public class MockReportController {
     }
 
     @GetMapping("/mode")
+    @com.medreport.auth.RequirePermission("REPORT_SEND")
     public ApiResponse<Map<String, Object>> mode() { return ApiResponse.ok(Map.of("fail", failMode.get())); }
 
     @PostMapping("/mode")
+    @com.medreport.auth.RequirePermission("REPORT_SEND")
     public ApiResponse<Map<String, Object>> mode(@RequestBody Map<String, Object> body) {
         failMode.set(Boolean.TRUE.equals(body.get("fail")));
         return mode();
