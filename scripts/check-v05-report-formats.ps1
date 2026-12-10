@@ -8,6 +8,10 @@ $ErrorActionPreference = 'Stop'
 if ($Project -notmatch '^slide-v05-review[0-9]+$' -or $BaseUrl -notmatch '^http://127\.0\.0\.1:[0-9]+$') { throw 'Use only an isolated local review environment' }
 $headers = @{ Authorization = "Bearer $Token" }
 $base = "$BaseUrl/api"
+$backend = "$Project-backend-1"
+$imageId = docker inspect --format '{{.Image}}' $backend
+$memoryLimit = docker inspect --format '{{.HostConfig.Memory}}' $backend
+if ($LASTEXITCODE -ne 0 -or !$imageId) { throw 'Unable to identify the running Backend image' }
 function Api($method,$path,$body=$null) {
     $p=@{Uri="$base$path";Method=$method;Headers=$headers;TimeoutSec=45}
     if ($null -ne $body) { $p.Body=$body|ConvertTo-Json -Depth 6; $p.ContentType='application/json' }
@@ -59,14 +63,22 @@ foreach ($format in @('CSV','JSON','XML','ZIP')) {
         default { $items=@(($content | ConvertFrom-Json).records); $columns=$items[0].PSObject.Properties.Name -join ','; $ids=@($items.patientCode) }
     }
     $unique=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    foreach ($item in $ids) { if (!$unique.Add($item)) { throw "$format duplicate row" } }
+    for ($row = 0; $row -lt $ids.Count; $row++) {
+        if (!$unique.Add($ids[$row]) -or $ids[$row] -ne "$tag-$($row + 1)") { throw "$format duplicate, missing or out-of-order row" }
+    }
     if ($items.Count -ne $Count -or $columns -ne $expectedColumns -or $ids[0] -ne "$tag-1" -or $ids[-1] -ne "$tag-$Count") {
         throw "$format record count, field order, or endpoint values mismatch"
     }
     $memoryPeak=docker exec "$Project-backend-1" sh -c 'cat /sys/fs/cgroup/memory.peak 2>/dev/null || cat /sys/fs/cgroup/memory/memory.max_usage_in_bytes'
     if($LASTEXITCODE -ne 0){throw "Kernel memory peak unavailable"}
+    $jobId=[long]$run.batchId
+    $timing="SELECT TIMESTAMPDIFF(SECOND,created_at,started_at), TIMESTAMPDIFF(SECOND,started_at,finished_at) FROM report_job WHERE id=$jobId;"
+    $timing=$timing | docker exec -i "$Project-mysql-1" sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -N -u "$MYSQL_USER" "$MYSQL_DATABASE"'
+    if ($LASTEXITCODE -ne 0 -or $timing -notmatch '^\d+\s+\d+$') { throw "Job timing unavailable for $format" }
+    $queueSeconds,$executionSeconds=$timing -split '\s+'
     [pscustomobject]@{Format=$format;Records=$items.Count;Bytes=$bytes.Length;Seconds=[math]::Round($watch.Elapsed.TotalSeconds,2);
+        QueueSeconds=[int]$queueSeconds;ExecutionSeconds=[int]$executionSeconds;ContainerLimitBytes=[long]$memoryLimit;BackendImageId=$imageId;
         HeapSampledMaxBytes=$heapMax;ContainerLifetimePeakBytes=[long]$memoryPeak;
-        SHA256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes));Commit=(git rev-parse HEAD)} | ConvertTo-Json -Compress
+        SHA256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))} | ConvertTo-Json -Compress
 }
 

@@ -1,6 +1,8 @@
 param(
     [string[]]$BaseUrls = @('http://127.0.0.1:28085', 'http://127.0.0.1:28088'),
-    [Parameter(Mandatory)][string]$Token
+    [Parameter(Mandatory)][string]$Token,
+    [string]$RestrictedToken,
+    [switch]$SkipPutProbes
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,8 +36,21 @@ $paths += @('pathology-cases','report-templates') | ForEach-Object { "/api/confi
 
 foreach ($base in $BaseUrls) {
     $before = Request GET "$base/api/mock-report/mode" 200
-    foreach ($path in $paths) { Request PUT "$base$path" 405 '{"fail":true}' }
-    Request PUT "$base/" 405
+    $adminHeaders = $headers
+    try {
+        $headers = @{}
+        Request GET "$base/api/mock-report/mode" 401
+        Request POST "$base/api/mock-report/mode" 401 (@{fail=(-not $before.fail)} | ConvertTo-Json -Compress)
+        if ($RestrictedToken) {
+            $headers = @{ Authorization = "Bearer $RestrictedToken" }
+            Request GET "$base/api/mock-report/mode" 403
+            Request POST "$base/api/mock-report/mode" 403 (@{fail=(-not $before.fail)} | ConvertTo-Json -Compress)
+        }
+    } finally { $headers = $adminHeaders }
+    if (!$SkipPutProbes) {
+        foreach ($path in $paths) { Request PUT "$base$path" 405 '{"fail":true}' }
+        Request PUT "$base/" 405
+    }
     $after = Request GET "$base/api/mock-report/mode" 200
     if (($before | ConvertTo-Json -Compress) -ne ($after | ConvertTo-Json -Compress)) { throw 'Rejected request changed mock mode' }
     $opposite = -not $before.fail
@@ -45,7 +60,8 @@ foreach ($base in $BaseUrls) {
     } finally {
         $null = Request POST "$base/api/mock-report/mode" 200 (@{fail=$before.fail} | ConvertTo-Json -Compress)
     }
-    Write-Output "${base}: $($paths.Count) old route cases and root returned 405, POST and side-effect checks passed"
+    if (!$SkipPutProbes) { Write-Output "${base}: $($paths.Count) old route cases and root returned 405" }
+    Write-Output "${base}: demo receiver authorization, POST and side-effect checks passed"
 }
 
 $transfer = "$($BaseUrls[-1])/api/mock-resumable"
@@ -56,8 +72,10 @@ $first = [byte[]]::new(1048576)
 $last = [byte[]](1..16)
 $other = [byte[]](16..1)
 $octets = 'application/octet-stream'
-Request PUT "$url/chunks/0" 405 $first @{'X-Chunk-SHA256'=(Hash $first)} $octets
-if ((Request GET "$url/status" 200).uploadedBytes -ne 0) { throw 'Rejected chunk modified counters' }
+if (!$SkipPutProbes) {
+    Request PUT "$url/chunks/0" 405 $first @{'X-Chunk-SHA256'=(Hash $first)} $octets
+    if ((Request GET "$url/status" 200).uploadedBytes -ne 0) { throw 'Rejected chunk modified counters' }
+}
 Request POST "$url/chunks/0" 400 $first @{'X-Chunk-SHA256'=('0' * 64)} $octets
 $null = Request POST "$url/chunks/0" 200 $first @{'X-Chunk-SHA256'=(Hash $first)} $octets
 Request POST "$url/complete" 409

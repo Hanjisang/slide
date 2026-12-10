@@ -31,7 +31,20 @@ $spec=Api POST /report-specs $specBody
 $planBody=@{name=$tag;specId=$spec.id;frequencyType='MANUAL';periodType='PREVIOUS_DAY';executionMode='GENERATE_ONLY';enabled=$false}
 $plan=Api POST /report-plans $planBody
 $endpoint=Api POST /report-endpoints @{name=$tag;endpointUrl='http://localhost:8080/fixture';enabled=$false}
+$covered = [Collections.Generic.List[object]]::new()
+function VerifyRejection($path,$body) {
+ $payload=$body | ConvertTo-Json -Depth 6
+ $put=Invoke-WebRequest "$base$path" -Method Put -Headers $h -ContentType application/json -Body $payload -SkipHttpErrorCheck
+ if($put.StatusCode -ne 405){throw "PUT $path was not rejected"}
+ $anonymous=Invoke-WebRequest "$base$path" -Method Post -ContentType application/json -Body $payload -SkipHttpErrorCheck
+ if($anonymous.StatusCode -ne 401){throw "Anonymous POST $path was not rejected"}
+ $covered.Add(@{Path=$path;Body=$body})
+}
 function Update($path,$list,$id,$body,$property,$expected){
+ $before=@(Api GET $list|Where-Object {$_.id -eq $id})[0] | ConvertTo-Json -Depth 8 -Compress
+ VerifyRejection "$path/$id" $body
+ $after=@(Api GET $list|Where-Object {$_.id -eq $id})[0] | ConvertTo-Json -Depth 8 -Compress
+ if($before -cne $after){throw "Rejected request changed $path/$id"}
  $null=Api POST "$path/$id" $body
  $record=@(Api GET $list|Where-Object {$_.id -eq $id})[0]
  if ($record.$property -ne $expected){throw "$path/$id persisted $($record.$property), expected $expected"}
@@ -46,6 +59,8 @@ Update /configuration/pathology-cases /configuration/pathology-cases $case.id @{
 Update /configuration/report-templates /configuration/report-templates $template.id @{format='XML'} format XML
 $srcBody.name="$tag-updated"
 Update /data-sources /data-sources $src.id $srcBody name "$tag-updated"
+VerifyRejection "/data-sources/$($src.id)/status" @{enabled=$true}
+if(Api GET /data-sources | Where-Object {$_.id -eq $src.id -and $_.enabled}){throw 'Rejected request enabled the fixture source'}
 $null=Api POST "/data-sources/$($src.id)/status" @{enabled=$true}
 if(!(Api GET /data-sources | Where-Object {$_.id -eq $src.id -and $_.enabled})){throw 'Data source status failed'}
 'POST /data-sources/{id}/status persisted enabled'
@@ -65,9 +80,11 @@ $null=Api POST "/report-specs/$($spec.id)" @{} 400
 $patient=Api POST /medical-data/PATIENT @{sourceSystem=$tag;sourceId=$tag;patientNo=$tag;name='Synthetic';gender='M';age=151}
 $issue=@(Api GET /validation-errors|Where-Object {$_.business_id -eq $patient.id -and $_.field_name -eq 'age'})[0]
 if (!$issue){throw 'Expected quality issue'}
+VerifyRejection "/validation-errors/$($issue.id)/value" @{value=36;note='Synthetic gate'}
 $null=Api POST "/validation-errors/$($issue.id)/value" @{value=36;note='Synthetic gate'}
 $checked=Api POST "/validation-errors/$($issue.id)/revalidate"
 if (!$checked.passed){throw 'Correction did not pass'}
+VerifyRejection "/medical-data/PATIENT/$($patient.id)" @{age=37}
 $null=Api POST "/medical-data/PATIENT/$($patient.id)" @{age=37}
 $result=@((Api GET /medical-data/PATIENT).items | Where-Object {$_.id -eq $patient.id})[0]
 if ($result.age -ne 37){throw 'Medical edit did not persist'}
@@ -84,28 +101,26 @@ $loginPassword=[guid]::NewGuid().ToString('N')
 $user=Api POST /system/users @{username=$tag;password=$loginPassword;role='VIEWER'}
 Update /system/users /system/users $user.id @{displayName='Synthetic update';role='VIEWER';enabled=$true} display_name 'Synthetic update'
 $cfg=@(Api GET /system/configs)[0]
+VerifyRejection "/system/configs/$($cfg.id)" @{configValue=$cfg.config_value;description='Synthetic review config'}
 $null=Api POST "/system/configs/$($cfg.id)" @{configValue=$cfg.config_value;description='Synthetic review config'}
 if (!(Api GET /system/configs | Where-Object {$_.id -eq $cfg.id -and $_.description -eq 'Synthetic review config'})){throw 'System config update did not persist'}
 'POST system config persisted description'
 $role=Api GET /system/roles | Where-Object {$_.role_code -eq 'VIEWER'} | Select-Object -First 1
+VerifyRejection "/system/roles/$($role.id)/permissions" @{permissions=@('DATA_VIEW')}
 $null=Api POST "/system/roles/$($role.id)/permissions" @{permissions=@('DATA_VIEW')}
 $newRole=Api GET /system/roles | Where-Object {$_.id -eq $role.id} | Select-Object -First 1
 if (@($newRole.permissions).Count -ne 1 -or $newRole.permissions[0] -ne 'DATA_VIEW'){throw 'Role permissions did not persist'}
 'POST system role permissions persisted exact list'
-$adminHeaders=$h
+$slides=@(Api GET /slides)
+if (!$slides.Count){throw 'Upload an isolated slide fixture before the route matrix'}
+$fixture=$slides[0]
+VerifyRejection "/slides/$($fixture.id)/rename" @{displayName="$tag.svs"}
+$null=Api POST "/slides/$($fixture.id)/rename" @{displayName="$tag.svs"}
+$renamed=Api GET "/slides/$($fixture.id)"
+if ($renamed.display_name -ne "$tag.svs"){throw 'Slide rename failed'}
+'POST slide rename persisted'
+
 $viewer=Api POST /auth/login @{username=$tag;password=$loginPassword}
 $h=@{Authorization="Bearer $($viewer.token)"}
-$null=Api POST "/configuration/pathology-cases/$($case.id)" @{specimenName='unauthorized'} 403
-$null=Api POST "/configuration/report-templates/$($template.id)" @{format='ZIP'} 403
-$null=Api POST "/governance/dictionaries/$($dict.id)" @{name='unauthorized'} 403
-$null=Api POST "/system/users/$($user.id)" @{displayName='unauthorized';role='ADMIN';enabled=$true} 403
-$h=$adminHeaders
-'Viewer denied representative configuration, governance, and admin writes'
-$slides=@(Api GET /slides)
-if ($slides.Count -gt 0){
- $fixture=$slides[0]
- $null=Api POST "/slides/$($fixture.id)/rename" @{displayName="$tag.svs"}
- $renamed=Api GET "/slides/$($fixture.id)"
- if ($renamed.display_name -ne "$tag.svs"){throw 'Slide rename failed'}
- 'POST slide rename persisted'
-}
+foreach($test in $covered){$null=Api POST $test.Path $test.Body 403}
+"$($covered.Count) business writes rejected unauthenticated POST (401), Viewer POST (403), and PUT (405)"

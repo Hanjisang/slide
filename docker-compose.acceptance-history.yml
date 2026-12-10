@@ -1,0 +1,12 @@
+services:
+  mysql:
+    ports: !reset []
+  minio:
+    ports: !reset []
+  slide-worker:
+    image: ${AT_HISTORICAL_WORKER_IMAGE:?Use the legacy Worker image}
+    ports: !reset []
+  backend:
+    image: ${AT_HISTORICAL_BACKEND_IMAGE:?Build the Backend from ce9c29d}
+    ports: !override
+      - "127.0.0.1:${AT_HISTORICAL_PORT:-28985}:8080"
