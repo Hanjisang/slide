@@ -66,7 +66,7 @@ $null=Api POST "/validation-errors/$($issue.id)/value" @{value=36;note='Syntheti
 $checked=Api POST "/validation-errors/$($issue.id)/revalidate"
 if (!$checked.passed){throw 'Correction did not pass'}
 $null=Api POST "/medical-data/PATIENT/$($patient.id)" @{age=37}
-$result=@(Api GET /medical-data/PATIENT | Where-Object {$_.id -eq $patient.id})[0]
+$result=@((Api GET /medical-data/PATIENT).items | Where-Object {$_.id -eq $patient.id})[0]
 if ($result.age -ne 37){throw 'Medical edit did not persist'}
 'POST medical edit and quality correction persisted'
 $storageBody=@{name=$tag;storageType='FILE';storageClass='TEST';mountAlias='LEGACY';enabled=$true}
