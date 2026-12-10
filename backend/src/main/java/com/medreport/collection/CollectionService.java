@@ -22,6 +22,8 @@ public class CollectionService {
     private final JdbcTemplate jdbc;
     private final DataSourceController dataSources;
     private final SecretCipher cipher;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.medreport.security.CredentialChecks credentialChecks;
     private final MappingEngine mappingEngine;
     private final MedicalDataService medicalData;
     private final ValidationService validation;
@@ -40,7 +42,7 @@ public class CollectionService {
 
     @Scheduled(fixedDelay = 15000, initialDelay = 10000)
     public void runDueTasks() {
-        List<Map<String, Object>> due = jdbc.queryForList("SELECT id FROM collect_task WHERE enabled=1 AND (next_run_time IS NULL OR next_run_time<=NOW())");
+        List<Map<String, Object>> due = jdbc.queryForList("SELECT t.id FROM collect_task t JOIN data_source_config d ON d.id=t.data_source_id WHERE t.enabled=1 AND d.enabled=1 AND d.credential_status='READY' AND (t.next_run_time IS NULL OR t.next_run_time<=NOW())");
         for (Map<String, Object> task : due) {
             try { execute(((Number) task.get("id")).longValue()); }
             catch (Exception ignored) { /* execute records the actionable error */ }
@@ -51,6 +53,8 @@ public class CollectionService {
         Map<String, Object> task = one("SELECT * FROM collect_task WHERE id=?", taskId, "采集任务不存在");
         Map<String, Object> source = dataSources.find(((Number) task.get("data_source_id")).longValue());
         if (!truthy(source.get("enabled"))) throw new BizException("数据源已停用");
+        credentialChecks.requireUsableSource(source);
+        if (!"READY".equals(source.get("credential_status"))) throw new BizException("请先测试数据源连接并确认凭据");
         String sql = String.valueOf(task.get("execution_content")).trim();
         validateSelect(sql);
         LocalDateTime started = LocalDateTime.now();
@@ -91,9 +95,9 @@ public class CollectionService {
             audit.log("SYSTEM", "执行采集任务", "数据源管理", taskId, failed == 0 ? "SUCCESS" : "FAILED", "成功 " + success + "，失败 " + failed);
             return Map.of("successCount", success, "failedCount", failed, "logId", logId);
         } catch (Exception ex) {
-            jdbc.update("UPDATE collect_log SET ended_at=NOW(),success_count=?,failed_count=?,status='FAILED',error_message=? WHERE id=?", success, failed, ex.getMessage(), logId);
-            audit.log("SYSTEM", "执行采集任务", "数据源管理", taskId, "FAILED", ex.getMessage());
-            throw ex instanceof BizException biz ? biz : new BizException("采集失败: " + ex.getMessage());
+            jdbc.update("UPDATE collect_log SET ended_at=NOW(),success_count=?,failed_count=?,status='FAILED',error_message=? WHERE id=?", success, failed, "采集连接或执行失败，请检查配置", logId);
+            audit.log("SYSTEM", "执行采集任务", "数据源管理", taskId, "FAILED", "采集连接或执行失败，请检查配置");
+            throw new BizException("采集连接或执行失败，请检查配置");
         }
     }
 

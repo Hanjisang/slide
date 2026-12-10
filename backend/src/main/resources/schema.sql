@@ -156,7 +156,7 @@ CREATE TABLE IF NOT EXISTS report_batch (
   total_count INT NOT NULL DEFAULT 0, success_count INT NOT NULL DEFAULT 0, failed_count INT NOT NULL DEFAULT 0, status VARCHAR(20) NOT NULL,
   file_path VARCHAR(1000), sender_type VARCHAR(20), endpoint VARCHAR(1000), retry_count INT NOT NULL DEFAULT 0, next_retry_time DATETIME,
   last_error VARCHAR(1000), report_spec_id BIGINT, report_job_id BIGINT, precheck_status VARCHAR(30), transfer_status VARCHAR(30), created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  reported_at DATETIME, send_execution_id CHAR(36), send_executor VARCHAR(64)
+  reported_at DATETIME, delivery_origin VARCHAR(16), send_execution_id CHAR(36), send_executor VARCHAR(64)
 );
 CREATE TABLE IF NOT EXISTS report_delivery_review (
   id BIGINT PRIMARY KEY AUTO_INCREMENT, batch_id BIGINT NOT NULL, outcome VARCHAR(20) NOT NULL,

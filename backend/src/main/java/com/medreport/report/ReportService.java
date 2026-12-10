@@ -31,6 +31,10 @@ public class ReportService {
     private org.springframework.transaction.support.TransactionTemplate transactions;
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.core.env.Environment environment;
+    @org.springframework.beans.factory.annotation.Autowired
+    private DeliveryOrigin deliveryOrigin;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.medreport.security.CredentialChecks credentialChecks;
 
     public ReportService(JdbcTemplate jdbc, List<ReportExporter> exporters, List<ReportSender> senders, AuditService audit,
                          ReportPackageBuilder packageBuilder, FileAssetService files, AlertService alerts,
@@ -75,9 +79,9 @@ public class ReportService {
         if(bool(template.get("include_slide"))&&"PATHOLOGY".equals(type))type="PATHOLOGY_PACKAGE";
         List<Map<String,Object>> records=packageBuilder.build(type,selectedIds);
         jdbc.update("""
-                INSERT INTO report_batch(batch_no,template_id,report_type,format,total_count,status,sender_type,endpoint)
-                VALUES (?,?,?,?,?,?,?,?)
-                """,batchNo,templateId,type,exportFormat,records.size(),"GENERATING",sendType,sendEndpoint);
+                INSERT INTO report_batch(batch_no,template_id,report_type,format,total_count,status,sender_type,endpoint,delivery_origin)
+                VALUES (?,?,?,?,?,?,?,?,?)
+                """,batchNo,templateId,type,exportFormat,records.size(),"GENERATING",sendType,sendEndpoint,deliveryOrigin.newBatchOrigin());
         long batchId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
         for (Map<String, Object> record : records) {
             jdbc.update("INSERT INTO report_record(batch_id,business_type,business_id,status) VALUES (?,?,?,'PENDING')", batchId, type, record.get("id"));
@@ -105,6 +109,7 @@ public class ReportService {
                 """, Integer.class, batch.get("report_job_id")) != 1) {
             throw new BizException(403, "上报任务无有效发送授权");
         }
+        deliveryOrigin.requireProductionOrigin(batchId);
         String status = String.valueOf(batch.get("status"));
         if (!Set.of("READY", "FAILED").contains(status)) throw new BizException("当前批次状态不允许上报");
         if (batch.get("report_job_id") != null && !"PASSED".equals(String.valueOf(batch.get("precheck_status")))) {
@@ -131,6 +136,7 @@ public class ReportService {
                 throw new BizException("上报接收地址无效");
             }
         }
+        credentialChecks.requireUsableEndpoint(endpoint);
         try (SendFile original = materialize(batchId, batch)) {
             Path filePath = original.path();
             if ("FILE".equals(senderType) && (endpoint == null || endpoint.isBlank()) && batch.get("file_path") instanceof String path) {
@@ -250,7 +256,8 @@ public class ReportService {
 
     @Scheduled(fixedDelay = 30000, initialDelay = 30000)
     public void retryFailed() {
-        List<Map<String, Object>> batches = jdbc.queryForList("SELECT id FROM report_batch WHERE status='FAILED' AND sender_type='HTTP_RESUMABLE' AND retry_count<4 AND next_retry_time IS NOT NULL AND next_retry_time<=NOW()");
+        List<Map<String, Object>> batches = jdbc.queryForList("SELECT id FROM report_batch WHERE status='FAILED' AND sender_type='HTTP_RESUMABLE' AND retry_count<4 AND next_retry_time IS NOT NULL AND next_retry_time<=NOW()"
+                + (deliveryOrigin.demoEnvironment() ? "" : " AND delivery_origin='PRODUCTION'"));
         for (Map<String, Object> batch : batches) {
             try { send(((Number) batch.get("id")).longValue(), "SYSTEM"); } catch (Exception ignored) { }
         }
@@ -260,6 +267,7 @@ public class ReportService {
         if (!Set.of("RECEIVED", "NOT_RECEIVED").contains(outcome) || reason == null || reason.isBlank() || reason.length() > 500) {
             throw new BizException("请选择核对结果并填写核对依据（最多 500 字）");
         }
+        deliveryOrigin.requireProductionOrigin(id);
         if (!"DELIVERY_UNKNOWN".equals(find(id).get("status"))) throw new BizException("批次尚未进入可核对状态");
         try (SendFile ignored = materialize(id)) {
             transactions.executeWithoutResult(tx -> reconcileVerifiedDelivery(id, outcome, reason, operator));
@@ -288,6 +296,10 @@ public class ReportService {
                     status, reason.trim(), batch.get("report_job_id"), id);
         }
         audit.log(operator, "核对上报送达结果", "数据上报", id, outcome, reason.trim());
+    }
+
+    public List<Map<String,Object>> historicalDeliveryInventory(long after) {
+        return deliveryOrigin.pending(after);
     }
 
     public List<Map<String,Object>> deliveryReviews(long id) {

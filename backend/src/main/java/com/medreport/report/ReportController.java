@@ -32,6 +32,12 @@ public class ReportController {
         return ApiResponse.ok(jdbc.queryForList("SELECT * FROM report_batch ORDER BY id DESC LIMIT 300"));
     }
 
+    @GetMapping("/historical-delivery-inventory")
+    @RequirePermission("REPORT_SEND")
+    public ApiResponse<List<Map<String,Object>>> historicalDeliveryInventory(@RequestParam(defaultValue = "0") long after) {
+        return ApiResponse.ok(service.historicalDeliveryInventory(after));
+    }
+
     @GetMapping("/{id}/records")
     @RequirePermission({"DATA_VIEW","REPORT_GENERATE"})
     public ApiResponse<List<Map<String, Object>>> records(@PathVariable long id) {

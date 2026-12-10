@@ -82,6 +82,10 @@ public class DatabaseUpgradeService implements ApplicationRunner {
         addColumn("report_job", "execution_mode", "VARCHAR(24) NOT NULL DEFAULT 'GENERATE_AND_SEND'");
         addColumn("report_job", "send_authorized", "TINYINT NOT NULL DEFAULT 0");
         addColumn("report_job", "spec_snapshot", "JSON");
+        addColumn("report_endpoint", "credential_status", "VARCHAR(32) NOT NULL DEFAULT 'UNVERIFIED'");
+        addColumn("storage_target", "credential_status", "VARCHAR(32) NOT NULL DEFAULT 'UNVERIFIED'");
+        addColumn("report_batch", "delivery_origin", "VARCHAR(16)");
+        addColumn("data_source_config", "credential_status", "VARCHAR(32) NOT NULL DEFAULT 'UNVERIFIED'");
         addColumn("report_batch", "send_execution_id", "CHAR(36)");
         addColumn("report_batch", "send_executor", "VARCHAR(64)");
         addColumn("report_job", "created_by", "VARCHAR(64)");

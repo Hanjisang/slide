@@ -245,9 +245,9 @@ public class ReportGatewayService {
         ReportExporter exporter = exporters.stream().filter(x -> x.supports(format,type)).findFirst()
                 .orElseThrow(() -> new BizException("不支持导出格式"));
         jdbc.update("""
-                INSERT INTO report_batch(batch_no,report_type,format,total_count,status,sender_type,endpoint,report_spec_id,report_job_id,precheck_status)
-                VALUES (?,?,?,?,'GENERATING',?,?,?,?,'PASSED')
-                """, batchNo,type,format,0,generateOnly(job)?"NONE":spec.get("transport_mode"),null,spec.get("id"),jobId);
+                INSERT INTO report_batch(batch_no,report_type,format,total_count,status,sender_type,endpoint,report_spec_id,report_job_id,precheck_status,delivery_origin)
+                VALUES (?,?,?,?,'GENERATING',?,?,?,?,'PASSED',?)
+                """, batchNo,type,format,0,generateOnly(job)?"NONE":spec.get("transport_mode"),null,spec.get("id"),jobId,demoAllowed() ? "DEMO" : "PRODUCTION");
         long batchId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
         var counts = new int[1];
         Iterable<Map<String,Object>> mapped = () -> java.util.stream.StreamSupport.stream(records.spliterator(), false)
@@ -348,6 +348,7 @@ public class ReportGatewayService {
                 SELECT b.id,j.triggered_by FROM report_job j JOIN report_batch b ON b.id=j.batch_id
                 WHERE j.execution_mode='GENERATE_AND_SEND' AND j.send_authorized=1
                   AND j.status='READY' AND b.status='READY' AND b.sender_type<>'NONE'
+                """ + (demoAllowed() ? "" : " AND b.delivery_origin='PRODUCTION' ") + """
                 ORDER BY j.priority DESC,j.id LIMIT 10
                 """);
         for (var batch : outstanding) {

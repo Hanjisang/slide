@@ -35,6 +35,8 @@ class ReportRecoveryTest {
         when(sender.supports("HTTP")).thenReturn(true);
         var files = mock(com.medreport.file.FileAssetService.class);
         var service = new ReportService(jdbc, List.of(), List.of(sender), null, null, files, null, "http://localhost");
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "deliveryOrigin", mock(DeliveryOrigin.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "credentialChecks", mock(com.medreport.security.CredentialChecks.class));
         var path = Files.writeString(root.resolve("report.json"), "{}");
         when(jdbc.queryForList(anyString(), eq(9L))).thenReturn(List.of(
                 Map.of("status", "READY", "sender_type", "HTTP", "report_type", "PATIENT", "file_path", path.toString(), "retry_count", 0)));

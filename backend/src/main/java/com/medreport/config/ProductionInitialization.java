@@ -17,6 +17,8 @@ class ProductionInitialization implements ApplicationRunner {
     private final Environment environment;
     private final String password;
     private final String admin;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.medreport.report.DeliveryOrigin deliveryOrigin;
 
     ProductionInitialization(JdbcTemplate jdbc, Environment environment,
                              @Value("${app.bootstrap-admin-password:}") String password,
@@ -74,6 +76,7 @@ class ProductionInitialization implements ApplicationRunner {
                         OR t.endpoint LIKE '%/api/mock-resumable%')
                     """);
         }
+        deliveryOrigin.suspendHistoricalRetries();
         createStorageTarget("默认文件存储", "HOT");
         createStorageTarget("默认文件归档", "ARCHIVE");
         createStorageTarget("默认文件备份", "BACKUP");

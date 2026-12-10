@@ -41,8 +41,8 @@ public class DemoDataInitializer implements ApplicationRunner {
         createDemoUser(encoder, "viewer", "Viewer@123", "演示查看者", "VIEWER");
         if (jdbc.queryForObject("SELECT COUNT(*) FROM data_source_config WHERE code='MOCK_HIS'", Integer.class) == 0) {
             jdbc.update("""
-                    INSERT INTO data_source_config(name,code,connector_type,system_type,database_type,host,port,database_name,username,password_encrypted,jdbc_url,enabled)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,1)
+                    INSERT INTO data_source_config(name,code,connector_type,system_type,database_type,host,port,database_name,username,password_encrypted,jdbc_url,enabled,credential_status)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,1,'READY')
                     """, "Mock HIS", "MOCK_HIS", "DATABASE", "HIS", "MYSQL", "mysql", 3306,
                     "mock_hospital", "medical", cipher.encrypt(databasePassword), sourceJdbcUrl);
         }

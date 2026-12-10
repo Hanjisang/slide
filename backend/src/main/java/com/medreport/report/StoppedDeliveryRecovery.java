@@ -15,6 +15,8 @@ class StoppedDeliveryRecovery implements ApplicationRunner {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
     private final AuditService audit;
+    @org.springframework.beans.factory.annotation.Autowired
+    private DeliveryOrigin deliveryOrigin;
     private final boolean offline;
 
     StoppedDeliveryRecovery(JdbcTemplate jdbc, TransactionTemplate transactions, AuditService audit,
@@ -31,6 +33,7 @@ class StoppedDeliveryRecovery implements ApplicationRunner {
         if (!args.containsOption("recover-stopped-delivery")) return;
         if (!offline) throw new IllegalStateException("Recovery requires the offline application");
         long id = Long.parseLong(required(args, "recover-stopped-delivery"));
+        deliveryOrigin.requireProductionOrigin(id);
         String token = required(args, "stopped-execution-id");
         String evidence = required(args, "stop-evidence");
         if (evidence.length() > 500) throw new IllegalStateException("Stop evidence exceeds 500 characters");
