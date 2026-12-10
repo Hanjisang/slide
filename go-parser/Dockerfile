@@ -9,7 +9,9 @@ RUN mkdir -p /out \
     && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/verify-slide ./cmd/verify-slide
 
 FROM debian:bookworm-slim AS runtime
-RUN apt-get -o Acquire::Retries=5 update \
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get -o Acquire::Retries=5 update \
     && apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates ffmpeg libstdc++6 wget \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system parser \
