@@ -37,7 +37,7 @@ GET  /api/slides/{id}/macro
 GET  /api/slides/{id}/tiles/{level}/{x}/{y}
 ```
 
-服务只从 `/data/slides/{id}` 选择切片文件。客户端不能提交任意本地路径。Tile 返回稳定 JPEG；默认 256 x 256，MDSX 按源 512 block 返回 512 x 512，边缘以白色补齐。`analyze` 的每层元数据包含 `tileSize`，前端据此建立 OpenSeadragon tile source。
+服务只从 `/data/slides/{id}/manifest.json` 读取系统指定的 `source.{extension}`。客户端不能提交任意本地路径，目录中的 `.part` 或其他辅助文件不会被枚举为切片。Tile 返回稳定 JPEG；默认 256 x 256，MDSX 按源 512 block 返回 512 x 512，边缘以白色补齐。`analyze` 的每层元数据包含 `tileSize`，前端据此建立 OpenSeadragon tile source。
 
 ## 真实样本验证工具
 
@@ -58,7 +58,7 @@ docker run --rm -p 8100:8100 \
   medical-go-parser-vendor:0.3.0
 ```
 
-每个 ID 目录放一个待解析文件，例如 `/data/slides/42/example.kfb`，然后调用 `POST /api/slides/42/analyze`。HWP 在 Compose 中通过隔离 sidecar 和原生 helper 调用 SDK，避免 SDK 故障导致 Go parser 退出。
+每个 ID 目录由 Backend 生成 `source.kfb` 与指向它的 `manifest.json`，然后调用 `POST /api/slides/42/analyze`。HWP 在 Compose 中通过隔离 sidecar 和原生 helper 调用 SDK，避免 SDK 故障导致 Go parser 退出。
 
 ## 厂家 SDK
 

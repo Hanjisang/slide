@@ -2,6 +2,7 @@ package com.medreport.slide.storage;
 
 import com.medreport.common.BizException;
 import io.minio.*;
+import io.minio.errors.ErrorResponseException;
 import org.springframework.stereotype.Component;
 
 import java.io.InputStream;
@@ -30,9 +31,18 @@ public class S3StorageProvider implements StorageProvider {
     public InputStream read(StorageTarget target, String objectKey) {
         ensureS3(target);
         try {
-            return client(target).getObject(GetObjectArgs.builder().bucket(target.bucket()).object(key(target, objectKey)).build());
+            MinioClient client = client(target);
+            String resolvedKey = key(target, objectKey);
+            client.statObject(StatObjectArgs.builder().bucket(target.bucket()).object(resolvedKey).build());
+            return client.getObject(GetObjectArgs.builder().bucket(target.bucket()).object(resolvedKey).build());
+        } catch (ErrorResponseException ex) {
+            String code = ex.errorResponse() == null ? "" : ex.errorResponse().code();
+            if ("NoSuchKey".equals(code) || "NoSuchObject".equals(code) || "NoSuchBucket".equals(code)) {
+                throw new BizException("STORAGE_OBJECT_NOT_FOUND: " + ex.getMessage());
+            }
+            throw new BizException("STORAGE_READ_FAILED: " + ex.getMessage());
         } catch (Exception ex) {
-            throw new BizException("对象读取失败: " + ex.getMessage());
+            throw new BizException("STORAGE_READ_FAILED: " + ex.getMessage());
         }
     }
 

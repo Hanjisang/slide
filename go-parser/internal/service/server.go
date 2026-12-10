@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nfnt/resize"
@@ -242,10 +243,10 @@ func pathInt(r *http.Request, name string) (int64, error) {
 
 func parserErrorStatus(err error) int {
 	message := err.Error()
-	if message == "SLIDE_NOT_CACHED" {
+	if strings.HasPrefix(message, "LOCAL_FILE_MISSING") {
 		return http.StatusNotFound
 	}
-	if message == "UNSUPPORTED_FORMAT" {
+	if strings.HasPrefix(message, "PARSER_UNSUPPORTED_FORMAT") || message == "UNSUPPORTED_FORMAT" {
 		return http.StatusUnsupportedMediaType
 	}
 	if len(message) >= len("SDK_REQUIRED") && (message[:len("SDK_REQUIRED")] == "SDK_REQUIRED" || message[:len("SDK_BUNDLED")] == "SDK_BUNDLED") {
@@ -255,7 +256,17 @@ func parserErrorStatus(err error) int {
 }
 
 func (s *Server) writeError(w http.ResponseWriter, status int, err error) {
-	s.writeJSON(w, status, map[string]any{"status": "FAILED", "error": err.Error()})
+	message := err.Error()
+	code := "PARSER_FAILED"
+	if index := strings.Index(message, ":"); index > 0 {
+		candidate := message[:index]
+		if strings.HasPrefix(candidate, "LOCAL_") || strings.HasPrefix(candidate, "PARSER_") {
+			code = candidate
+		}
+	} else if strings.HasPrefix(message, "LOCAL_") || strings.HasPrefix(message, "PARSER_") {
+		code = message
+	}
+	s.writeJSON(w, status, map[string]any{"status": "FAILED", "errorCode": code, "error": message})
 }
 
 func (s *Server) writeJSON(w http.ResponseWriter, status int, value any) {

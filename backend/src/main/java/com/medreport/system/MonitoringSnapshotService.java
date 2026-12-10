@@ -186,7 +186,7 @@ public class MonitoringSnapshotService {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("pendingCollectTasks", count("SELECT COUNT(*) FROM collect_task WHERE enabled=1 AND (next_run_time IS NULL OR next_run_time<=NOW())"));
         result.put("failedCollectTasks", count("SELECT COUNT(*) FROM collect_log WHERE status='FAILED' AND created_at>=CURRENT_DATE"));
-        result.put("pendingSlides", count("SELECT COUNT(*) FROM slide_file WHERE status IN ('UPLOADING','UPLOADED','PARSING')"));
+        result.put("pendingSlides", count("SELECT COUNT(*) FROM slide_file WHERE status IN ('UPLOADING','UPLOADED','MATERIALIZING','PARSING')"));
         result.put("failedSlides", count("SELECT COUNT(*) FROM slide_file WHERE status='FAILED'"));
         result.put("pendingReports", count("SELECT COUNT(*) FROM report_batch WHERE status IN ('PENDING','GENERATING','READY','REPORTING')"));
         result.put("failedReports", count("SELECT COUNT(*) FROM report_batch WHERE status='FAILED'"));
@@ -206,7 +206,7 @@ public class MonitoringSnapshotService {
     private Map<String, Object> tasks() {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("collect", task("collect_log", "created_at", List.of("RUNNING")));
-        result.put("slide", task("slide_file", "updated_at", List.of("UPLOADING", "UPLOADED", "PARSING")));
+        result.put("slide", task("slide_file", "updated_at", List.of("UPLOADING", "UPLOADED", "MATERIALIZING", "PARSING")));
         result.put("archive", task("archive_task", "updated_at", List.of("PENDING", "COPYING", "VERIFYING")));
         result.put("backup", task("backup_task", "updated_at", List.of("PENDING", "COPYING", "VERIFYING")));
         result.put("report", task("report_batch", "updated_at", List.of("PENDING", "GENERATING", "READY", "REPORTING")));

@@ -10,10 +10,15 @@
 
 公司环境部署时使用项目根目录的 `docker-compose.company.yml`。该文件只引用公司镜像仓库，不包含任何本地 `build`：
 
+使用部署脚本拉取镜像、强制重建业务容器，并校验 Backend、Worker、两个 Parser 是否挂载同一个物理 `slide_cache`：
+
 ```powershell
-docker compose -f docker-compose.company.yml pull
-docker compose -f docker-compose.company.yml up -d
+.\scripts\deploy-company.ps1 -Tag '<已发布的业务镜像标签>'
 ```
+
+也可以双击根目录的 `deploy-company.bat`（默认部署 `latest`）。不要只执行 `docker compose pull`：拉取镜像不会替换已经运行的容器。
+
+`slide_cache` 使用固定物理卷名 `medical-report-mvp_slide_cache`。部署脚本会确认 Backend 对 `/data/slides` 为读写挂载，Slide Worker、Go Parser、Vendor Parser 为只读挂载；任一服务使用其他卷或缺少挂载时，部署会明确失败。
 
 部署目录还需要保留 `deploy/mysql/00-init.sql` 和 `deploy/nginx/nginx.conf`，因为 Compose 会挂载这两个配置文件。
 

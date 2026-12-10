@@ -53,7 +53,7 @@ public class SystemController {
         today.put("reportedSuccess", count("SELECT COALESCE(SUM(success_count),0) FROM report_batch WHERE status='SUCCESS' AND reported_at>=CURRENT_DATE"));
         today.put("reportedFailed", count("SELECT COALESCE(SUM(failed_count),0) FROM report_batch WHERE status='FAILED' AND updated_at>=CURRENT_DATE"));
         today.put("newSlides", count("SELECT COUNT(*) FROM slide_file WHERE created_at>=CURRENT_DATE"));
-        today.put("processingSlides", count("SELECT COUNT(*) FROM slide_file WHERE status IN ('UPLOADING','UPLOADED','PARSING')"));
+        today.put("processingSlides", count("SELECT COUNT(*) FROM slide_file WHERE status IN ('UPLOADING','UPLOADED','MATERIALIZING','PARSING')"));
         return ApiResponse.ok(Map.of("today", today, "health", health().data()));
     }
 

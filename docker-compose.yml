@@ -44,8 +44,6 @@ services:
       target: runtime
     environment:
       SLIDE_CACHE_DIR: /data/slides
-      TRON_SDK_PATH: ${TRON_SDK_PATH:-/opt/vendor/tron/libtronc.so}
-      HWP_SDK_PATH: ${HWP_SDK_PATH:-/opt/vendor/hwp/libhwp_sdk.so}
       TZ: Asia/Shanghai
     volumes:
       - slide_cache:/data/slides:ro
@@ -92,19 +90,13 @@ services:
   slide-worker:
     build: ./slide-worker
     environment:
-      MINIO_ENDPOINT: minio:9000
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin123}
       SLIDE_CACHE_DIR: /data/slides
       GO_PARSER_URL: http://go-parser:8100
       GO_PARSER_VENDOR_URL: http://go-parser-vendor:8100
     ports:
       - "8000:8000"
     volumes:
-      - slide_cache:/data/slides
-    depends_on:
-      minio:
-        condition: service_healthy
+      - slide_cache:/data/slides:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s
@@ -122,6 +114,8 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin123}
       SLIDE_WORKER_URL: http://slide-worker:8000
+      SLIDE_CACHE_DIR: /data/slides
+      SLIDE_INGRESS_DIR: /data/slide-ingress
       MOCK_SOURCE_JDBC_URL: jdbc:mysql://mysql:3306/mock_hospital?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
       MOCK_REPORT_URL: http://backend:8080/api/mock-report/receive
       REPORT_DIR: /data/reports
@@ -130,6 +124,8 @@ services:
       - "${BACKEND_PORT:-18080}:8080"
     volumes:
       - report_data:/data/reports
+      - slide_cache:/data/slides
+      - slide_ingress:/data/slide-ingress
     depends_on:
       mysql:
         condition: service_healthy
@@ -165,4 +161,6 @@ volumes:
   mysql_data:
   minio_data:
   slide_cache:
+    name: medical-report-mvp_slide_cache
+  slide_ingress:
   report_data:

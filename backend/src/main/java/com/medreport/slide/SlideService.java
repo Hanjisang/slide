@@ -5,6 +5,7 @@ import com.medreport.common.BizException;
 import com.medreport.file.FileAssetService;
 import com.medreport.slide.file.SlideFileService;
 import com.medreport.slide.storage.S3StorageProvider;
+import com.medreport.slide.storage.StorageProvider;
 import com.medreport.slide.storage.StorageTarget;
 import com.medreport.slide.storage.StorageTargetService;
 import com.medreport.slide.worker.SlideWorkerClient;
@@ -13,45 +14,63 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.core.annotation.Order;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.InputStream;
-import java.security.DigestInputStream;
-import java.security.MessageDigest;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
-import java.util.*;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 @Service
 @Order(10)
 public class SlideService implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(SlideService.class);
-    private static final Set<String> ALLOWED = Set.of("svs","tmap","kfb","tron","mdsx","sdpc","dmetrix","fenlan","zyp","hwp","csp");
+    private static final Set<String> ALLOWED = Set.of("svs", "tmap", "kfb", "tron", "mdsx", "sdpc", "dmetrix", "fenlan", "zyp", "hwp", "csp");
+
     private final JdbcTemplate jdbc;
     private final StorageTargetService targets;
-    private final S3StorageProvider storage;
+    private final StorageProvider storage;
     private final SlideFileService files;
     private final SlideWorkerClient worker;
     private final ObjectMapper objectMapper;
     private final AuditService audit;
     private final FileAssetService fileAssets;
+    private final SlideMaterializationService materialization;
 
-    public SlideService(JdbcTemplate jdbc, StorageTargetService targets, S3StorageProvider storage, SlideFileService files,
-                        SlideWorkerClient worker, ObjectMapper objectMapper, AuditService audit, FileAssetService fileAssets) {
-        this.jdbc = jdbc; this.targets = targets; this.storage = storage; this.files = files;
-        this.worker = worker; this.objectMapper = objectMapper; this.audit = audit;
+    public SlideService(JdbcTemplate jdbc, StorageTargetService targets, StorageProvider storage, SlideFileService files,
+                        SlideWorkerClient worker, ObjectMapper objectMapper, AuditService audit, FileAssetService fileAssets,
+                        SlideMaterializationService materialization) {
+        this.jdbc = jdbc;
+        this.targets = targets;
+        this.storage = storage;
+        this.files = files;
+        this.worker = worker;
+        this.objectMapper = objectMapper;
+        this.audit = audit;
         this.fileAssets = fileAssets;
+        this.materialization = materialization;
     }
 
     @Override
     public void run(ApplicationArguments args) {
         try {
-            for (Map<String, Object> row : targets.listSafe()) if (Boolean.TRUE.equals(asBoolean(row.get("enabled")))) {
-                storage.ensureBucket(targets.find(((Number) row.get("id")).longValue()));
+            if (storage instanceof S3StorageProvider s3) {
+                for (Map<String, Object> row : targets.listSafe()) {
+                    if (Boolean.TRUE.equals(asBoolean(row.get("enabled")))) {
+                        s3.ensureBucket(targets.find(((Number) row.get("id")).longValue()));
+                    }
+                }
             }
-        } catch (Exception ex) { log.warn("Storage target initialization deferred: {}", ex.getMessage()); }
+        } catch (Exception ex) {
+            log.warn("Storage target initialization deferred: {}", ex.getMessage());
+        }
     }
 
     public long upload(long caseId, String slideNo, MultipartFile file) {
@@ -66,25 +85,45 @@ public class SlideService implements ApplicationRunner {
         LocalDate now = LocalDate.now();
         String objectKey = "%04d/%02d/%02d/%s/%s".formatted(now.getYear(), now.getMonthValue(), now.getDayOfMonth(),
                 pathologyCase.get("pathology_no"), UUID.randomUUID() + "-" + fileName);
+
+        SlideMaterializationService.StagedSlide staged = materialization.stage(file, extension);
+        long id = 0;
+        boolean storagePersisted = false;
+        boolean analysisStarted = false;
         try {
-            String md5 = md5(file);
             jdbc.update("""
                     INSERT INTO slide_file(case_id,slide_no,file_name,display_name,specimen_type_code,file_extension,file_format,file_size,
                       bucket_name,object_key,md5,storage_target_id,storage_class,status,sdk_status,scan_time)
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'UPLOADING','UNKNOWN',NOW())
                     """, caseId, slideNo, fileName, fileName, pathologyCase.get("specimen_type_code"), extension,
-                    extension.toUpperCase(Locale.ROOT), file.getSize(), target.bucket(), objectKey, md5, target.id(), target.storageClass());
-            long id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
-            try (InputStream input = file.getInputStream()) {
-                storage.upload(target, objectKey, input, file.getSize(), "application/octet-stream");
+                    extension.toUpperCase(Locale.ROOT), staged.size(), target.bucket(), objectKey, staged.md5(), target.id(), target.storageClass());
+            id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+            Path source = materialization.install(id, staged);
+            try (var input = Files.newInputStream(source)) {
+                storage.upload(target, objectKey, input, staged.size(), "application/octet-stream");
             }
-            jdbc.update("UPDATE slide_file SET status='UPLOADED' WHERE id=?", id);
-            fileAssets.registerExisting("SLIDE", "PATHOLOGY", id, fileName, fileName, target.id(), objectKey, file.getSize(), md5, "SYSTEM");
+            storagePersisted = true;
+            jdbc.update("UPDATE slide_file SET status='UPLOADED',error_message=NULL WHERE id=?", id);
+            fileAssets.registerExisting("SLIDE", "PATHOLOGY", id, fileName, fileName, target.id(), objectKey,
+                    staged.size(), staged.md5(), "SYSTEM");
             audit.log("SYSTEM", "上传切片", "数字切片", id, "SUCCESS", fileName);
+            analysisStarted = true;
             analyze(id);
             return id;
+        } catch (SlideMaterializationException ex) {
+            if (id > 0) jdbc.update("UPDATE slide_file SET status='FAILED',error_message=? WHERE id=?", ex.persistedMessage(), id);
+            throw new BizException("切片文件准备失败: " + ex.persistedMessage());
         } catch (Exception ex) {
-            throw ex instanceof BizException biz ? biz : new BizException("切片上传失败: " + ex.getMessage());
+            if (id > 0 && !storagePersisted) {
+                jdbc.update("UPDATE slide_file SET status='FAILED',error_message=? WHERE id=?",
+                        "UPLOAD/STORAGE_WRITE_FAILED: " + message(ex), id);
+            } else if (id > 0 && !analysisStarted) {
+                jdbc.update("UPDATE slide_file SET status='FAILED',error_message=? WHERE id=?",
+                        "UPLOAD/POST_PERSIST_FAILED: " + message(ex), id);
+            }
+            throw ex instanceof BizException biz ? biz : new BizException("切片上传失败: " + message(ex));
+        } finally {
+            materialization.discard(staged);
         }
     }
 
@@ -93,28 +132,47 @@ public class SlideService implements ApplicationRunner {
         if ("METADATA_ONLY".equals(String.valueOf(slide.get("status")))) {
             throw new BizException("该切片仅登记元数据，未提供原始文件，无法执行解析");
         }
+        jdbc.update("UPDATE slide_file SET status='MATERIALIZING',error_message=NULL WHERE id=?", id);
+        try {
+            materialization.ensureMaterialized(id);
+        } catch (SlideMaterializationException ex) {
+            jdbc.update("UPDATE slide_file SET status='FAILED',error_message=? WHERE id=?", ex.persistedMessage(), id);
+            audit.log("SYSTEM", "物化切片", "数字切片", id, "FAILED", ex.persistedMessage());
+            throw new BizException("切片本地文件准备失败: " + ex.persistedMessage());
+        }
+
         jdbc.update("UPDATE slide_file SET status='PARSING',error_message=NULL WHERE id=?", id);
         try {
-            Map<String, Object> result = worker.analyze(id, String.valueOf(slide.get("bucket_name")),
-                    String.valueOf(slide.get("object_key")), String.valueOf(slide.get("file_name")));
+            Map<String, Object> result = worker.analyze(id);
             String resultStatus = String.valueOf(result.get("status"));
             boolean ready = "READY".equals(resultStatus);
+            String parserCode = String.valueOf(result.getOrDefault("errorCode", "PARSER_FAILED"));
+            String errorStage = parserCode.startsWith("LOCAL_") ? "MATERIALIZE" : "PARSER";
+            String parserError = ready ? null : errorStage + "/" + parserCode + ": " + result.getOrDefault("error", resultStatus);
             jdbc.update("""
                     UPDATE slide_file SET file_format=?,adapter_type=?,sdk_status=?,width=?,height=?,level_count=?,levels_json=?,status=?,error_message=? WHERE id=?
                     """, result.getOrDefault("format", slide.get("file_format")), result.get("adapterType"), result.get("sdkStatus"),
                     result.get("width"), result.get("height"), result.get("levelCount"),
-                    result.get("levels") == null ? null : objectMapper.writeValueAsString(result.get("levels")), ready ? "READY" : "FAILED",
-                    ready ? null : result.getOrDefault("error", resultStatus), id);
+                    result.get("levels") == null ? null : objectMapper.writeValueAsString(result.get("levels")),
+                    ready ? "READY" : "FAILED", parserError, id);
             return result;
         } catch (Exception ex) {
-            jdbc.update("UPDATE slide_file SET status='FAILED',error_message=? WHERE id=?", ex.getMessage(), id);
-            audit.log("SYSTEM", "解析切片", "数字切片", id, "FAILED", ex.getMessage());
-            throw ex instanceof BizException biz ? biz : new BizException("切片解析失败: " + ex.getMessage());
+            String error = "PARSER/PARSER_FAILED: " + message(ex);
+            jdbc.update("UPDATE slide_file SET status='FAILED',error_message=? WHERE id=?", error, id);
+            audit.log("SYSTEM", "解析切片", "数字切片", id, "FAILED", error);
+            throw ex instanceof BizException biz ? biz : new BizException("切片解析失败: " + message(ex));
         }
     }
 
-    public byte[] tile(long id, int level, int x, int y) { requireReadable(id); return worker.tile(id, level, x, y); }
-    public byte[] thumbnail(long id) { requireReadable(id); return worker.thumbnail(id); }
+    public byte[] tile(long id, int level, int x, int y) {
+        requireReadable(id);
+        return worker.tile(id, level, x, y);
+    }
+
+    public byte[] thumbnail(long id) {
+        requireReadable(id);
+        return worker.thumbnail(id);
+    }
 
     private void requireReadable(long id) {
         String status = String.valueOf(files.find(id).get("status"));
@@ -125,11 +183,17 @@ public class SlideService implements ApplicationRunner {
         String value = original == null ? "slide" : original.replace('\\', '/');
         return value.substring(value.lastIndexOf('/') + 1).replaceAll("[^A-Za-z0-9._\\-\\u4e00-\\u9fa5]", "_");
     }
-    private String extension(String name) { int index=name.lastIndexOf('.'); return index<0?"":name.substring(index+1).toLowerCase(Locale.ROOT); }
-    private String md5(MultipartFile file) throws Exception {
-        MessageDigest digest=MessageDigest.getInstance("MD5");
-        try(DigestInputStream input=new DigestInputStream(file.getInputStream(),digest)){input.transferTo(java.io.OutputStream.nullOutputStream());}
-        return HexFormat.of().formatHex(digest.digest());
+
+    private String extension(String name) {
+        int index = name.lastIndexOf('.');
+        return index < 0 ? "" : name.substring(index + 1).toLowerCase(Locale.ROOT);
     }
-    private boolean asBoolean(Object value) { return value instanceof Boolean b ? b : value instanceof Number n && n.intValue()!=0; }
+
+    private String message(Exception ex) {
+        return ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
+    }
+
+    private boolean asBoolean(Object value) {
+        return value instanceof Boolean b ? b : value instanceof Number n && n.intValue() != 0;
+    }
 }

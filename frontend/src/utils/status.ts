@@ -12,6 +12,7 @@ export const statusLabels: Record<string, string> = {
   PASSED: '通过',
   UPLOADING: '上传中',
   UPLOADED: '已上传',
+  MATERIALIZING: '准备本地文件',
   PARSING: '解析中',
   PAUSED: '已暂停',
   COMPLETED: '已完成',
@@ -43,7 +44,7 @@ export function statusType(value: unknown): 'success' | 'warning' | 'danger' | '
   const key = String(value ?? '')
   if (['READY', 'SUCCESS', 'PASSED', 'CORRECTED', 'COMPLETED', 'AVAILABLE'].includes(key)) return 'success'
   if (['FAILED', 'BLOCKED', 'SDK_NOT_AVAILABLE', 'PARSER_UNAVAILABLE', 'SDK_REQUIRED'].includes(key)) return 'danger'
-  if (['PENDING', 'RUNNING', 'UPLOADING', 'UPLOADED', 'PARSING', 'PRECHECKING', 'GENERATING', 'REPORTING', 'WAITING', 'OPEN', 'INIT', 'INTERRUPTED', 'RETRYING'].includes(key)) return 'warning'
+  if (['PENDING', 'RUNNING', 'UPLOADING', 'UPLOADED', 'MATERIALIZING', 'PARSING', 'PRECHECKING', 'GENERATING', 'REPORTING', 'WAITING', 'OPEN', 'INIT', 'INTERRUPTED', 'RETRYING'].includes(key)) return 'warning'
   return 'info'
 }
 
