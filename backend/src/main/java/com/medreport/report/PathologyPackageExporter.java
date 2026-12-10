@@ -25,7 +25,7 @@ public class PathologyPackageExporter implements ReportExporter {
     @Override public boolean supports(String format,String reportType){return "ZIP".equalsIgnoreCase(format)&&"PATHOLOGY_PACKAGE".equalsIgnoreCase(reportType);}
 
     @Override @SuppressWarnings("unchecked") public ExportResult export(ReportContext context){
-        try{Files.createDirectories(reportDir);Path path=reportDir.resolve(context.batchNo()+".zip");List<Map<String,Object>> patients=new ArrayList<>(),pathologies=new ArrayList<>(),diagnoses=new ArrayList<>(),visits=new ArrayList<>(),slideManifest=new ArrayList<>();
+        try{Files.createDirectories(context.exportDirectory(reportDir));Path path=context.exportDirectory(reportDir).resolve(context.fileStem()+".zip");List<Map<String,Object>> patients=new ArrayList<>(),pathologies=new ArrayList<>(),diagnoses=new ArrayList<>(),visits=new ArrayList<>(),slideManifest=new ArrayList<>();
             try(ZipOutputStream zip=new ZipOutputStream(Files.newOutputStream(path))){Set<Long> patientIds=new HashSet<>();
                 for(Map<String,Object> record:context.records()){
                     Map<String,Object> patient=(Map<String,Object>)record.get("patient");if(patient!=null&&patient.get("id") instanceof Number n&&patientIds.add(n.longValue()))patients.add(patient);

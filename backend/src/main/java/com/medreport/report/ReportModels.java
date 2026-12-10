@@ -18,6 +18,17 @@ public final class ReportModels {
             };
         }
 
+        public Path exportDirectory(Path root) {
+            if (!Boolean.TRUE.equals(options.get("isolated"))) return root;
+            if (!batchNo.matches("[A-Za-z0-9_-]+")) throw new IllegalArgumentException("Invalid batch number");
+            return root.resolve(batchNo);
+        }
+
+        public Object document() {
+            if ("RECORDS".equals(options.get("fileStructure"))) return records;
+            return Map.of("batchNo", batchNo, "reportType", reportType, "records", records);
+        }
+
         public String fileStem() {
             String stem = String.valueOf(options.getOrDefault("fileStem", batchNo));
             if (!stem.matches("[A-Za-z0-9_-]{1,180}")) throw new IllegalArgumentException("文件名不符合规范");

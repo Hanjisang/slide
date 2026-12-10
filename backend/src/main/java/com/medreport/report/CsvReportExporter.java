@@ -19,7 +19,7 @@ public class CsvReportExporter implements ReportExporter {
     @Override public boolean supports(String format) { return "CSV".equalsIgnoreCase(format); }
     @Override public ExportResult export(ReportContext context) {
         try {
-            Files.createDirectories(reportDir); Path path = reportDir.resolve(context.fileStem() + ".csv");
+            Files.createDirectories(context.exportDirectory(reportDir)); Path path = context.exportDirectory(reportDir).resolve(context.fileStem() + ".csv");
             List<String> headers = context.records().isEmpty() ? List.of("id") : new ArrayList<>(context.records().getFirst().keySet());
             try (CSVPrinter printer = new CSVPrinter(Files.newBufferedWriter(path, context.charset(), java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE), CSVFormat.DEFAULT.builder().setHeader(headers.toArray(String[]::new)).get())) {
                 for (var record : context.records()) printer.printRecord(headers.stream().map(record::get).toList());

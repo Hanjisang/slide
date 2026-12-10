@@ -96,6 +96,9 @@ public class ReportPackageBuilder {
         String dictionary = Objects.toString(field.get("dictionary_type"), "");
         if (dictionary.contains(",")) {
             if (!Arrays.asList(dictionary.split(",")).contains(text)) throw new IllegalArgumentException();
+        } else if (field.get("dictionary_snapshot") instanceof Map<?,?> snapshot) {
+            if (!(snapshot.get(text) instanceof String translated)) throw new IllegalArgumentException();
+            text = translated;
         } else if (!dictionary.isBlank()) {
             List<String> mapped = jdbc.queryForList("""
                     SELECT i.target_value FROM dictionary_item i JOIN dictionary d ON d.id=i.dictionary_id

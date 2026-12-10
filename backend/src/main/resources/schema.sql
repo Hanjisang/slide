@@ -213,7 +213,7 @@ CREATE TABLE IF NOT EXISTS report_spec (
   id BIGINT PRIMARY KEY AUTO_INCREMENT, spec_code VARCHAR(64) NOT NULL, spec_name VARCHAR(100) NOT NULL,
   authority_name VARCHAR(200), region_code VARCHAR(50), business_type VARCHAR(50) NOT NULL DEFAULT 'PATHOLOGY',
   version VARCHAR(30) NOT NULL, effective_from DATE, effective_to DATE, file_format VARCHAR(20) NOT NULL DEFAULT 'JSON',
-  encoding VARCHAR(30) NOT NULL DEFAULT 'UTF-8', compression_type VARCHAR(20) NOT NULL DEFAULT 'NONE',
+  encoding VARCHAR(30) NOT NULL DEFAULT 'UTF-8', compression_type VARCHAR(20) NOT NULL DEFAULT 'NONE', file_structure VARCHAR(20) NOT NULL DEFAULT 'ENVELOPE',
   file_naming_rule VARCHAR(255), transport_mode VARCHAR(30) NOT NULL DEFAULT 'HTTP', default_frequency VARCHAR(30),
   demo TINYINT NOT NULL DEFAULT 1, enabled TINYINT NOT NULL DEFAULT 1,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -240,7 +240,7 @@ CREATE TABLE IF NOT EXISTS report_job (
   status VARCHAR(30) NOT NULL DEFAULT 'WAITING', started_at DATETIME, finished_at DATETIME, batch_id BIGINT,
   attempt_count INT NOT NULL DEFAULT 0, result_message VARCHAR(1000), error_message VARCHAR(1000),
   execution_mode VARCHAR(24) NOT NULL DEFAULT 'GENERATE_AND_SEND', send_authorized TINYINT NOT NULL DEFAULT 0,
-  period_start DATETIME, period_end DATETIME,
+  period_start DATETIME, period_end DATETIME, spec_snapshot JSON,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uk_report_job_schedule(plan_id,scheduled_at), KEY idx_report_job_queue(status,priority,scheduled_at)
 );

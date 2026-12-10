@@ -27,8 +27,8 @@ public class XmlReportExporter implements ReportExporter {
     @Override
     public ExportResult export(ReportContext context) {
         try {
-            Files.createDirectories(reportDir);
-            Path path = reportDir.resolve(context.fileStem() + ".xml");
+            Files.createDirectories(context.exportDirectory(reportDir));
+            Path path = context.exportDirectory(reportDir).resolve(context.fileStem() + ".xml");
             try (OutputStream output = Files.newOutputStream(path, java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE)) {
                 String encoding = context.charset().name();
                 XMLStreamWriter xml = XMLOutputFactory.newFactory().createXMLStreamWriter(output, encoding);

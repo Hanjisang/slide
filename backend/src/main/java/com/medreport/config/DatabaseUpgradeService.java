@@ -80,6 +80,8 @@ public class DatabaseUpgradeService implements ApplicationRunner {
         createV04Tables();
         addColumn("report_job", "execution_mode", "VARCHAR(24) NOT NULL DEFAULT 'GENERATE_AND_SEND'");
         addColumn("report_job", "send_authorized", "TINYINT NOT NULL DEFAULT 0");
+        addColumn("report_job", "spec_snapshot", "JSON");
+        addColumn("report_spec", "file_structure", "VARCHAR(20) NOT NULL DEFAULT 'ENVELOPE'");
         addColumn("report_job", "period_start", "DATETIME");
         addColumn("report_job", "period_end", "DATETIME");
         if (jdbc.queryForObject("""

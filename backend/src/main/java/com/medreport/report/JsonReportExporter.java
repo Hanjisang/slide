@@ -25,10 +25,10 @@ public class JsonReportExporter implements ReportExporter {
     @Override
     public ExportResult export(ReportContext context) {
         try {
-            Files.createDirectories(reportDir);
-            Path path = reportDir.resolve(context.fileStem() + ".json");
+            Files.createDirectories(context.exportDirectory(reportDir));
+            Path path = context.exportDirectory(reportDir).resolve(context.fileStem() + ".json");
             try (var writer = Files.newBufferedWriter(path, context.charset(), java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE)) {
-                mapper.writerWithDefaultPrettyPrinter().writeValue(writer, Map.of("batchNo", context.batchNo(), "reportType", context.reportType(), "records", context.records()));
+                mapper.writerWithDefaultPrettyPrinter().writeValue(writer, context.document());
             }
             return new ExportResult(path.toAbsolutePath(), "JSON", Files.size(path));
         } catch (Exception ex) { throw new IllegalStateException("JSON 导出失败", ex); }
