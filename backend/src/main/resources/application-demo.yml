@@ -1,0 +1,4 @@
+app:
+  institution-code: ${INSTITUTION_CODE:DEMO}
+  secret: ${APP_SECRET:}
+  report-url: ${REPORT_RECEIVER_URL:http://backend:8080/api/mock-report/receive}

@@ -45,10 +45,17 @@ class ReportJobController {
     @GetMapping("/{id}") public ApiResponse<Map<String,Object>> get(@PathVariable long id){return ApiResponse.ok(gateway.job(id));}
     @PostMapping public ApiResponse<Map<String,Object>> create(@RequestBody Map<String,Object>b,HttpServletRequest request){
         var session = (TokenService.Session) request.getAttribute(AuthInterceptor.SESSION_ATTRIBUTE);
-        long id = gateway.createJob(b, "MANUAL", permissions.hasAny(session.role(), new String[]{"REPORT_SEND"}));
+        long id = gateway.createJob(b, "MANUAL", permissions.hasAny(session.role(), new String[]{"REPORT_SEND"}), session.username());
         return ApiResponse.ok(gateway.job(id));
     }
     @PostMapping("/{id}/precheck") public ApiResponse<Map<String,Object>> precheck(@PathVariable long id,HttpServletRequest r){return ApiResponse.ok(Map.of("id",gateway.precheck(id,AuditService.username(r))));}
+    @PostMapping("/{id}/regenerate")
+    public ApiResponse<Map<String,Object>> regenerate(@PathVariable long id, @RequestBody Map<String,Object> body,
+                                                      HttpServletRequest request) {
+        long created = gateway.regenerate(id, Objects.toString(body.get("reason"), ""), AuditService.username(request));
+        return ApiResponse.ok(Map.of("id", created));
+    }
+
     @PostMapping("/{id}/generate") public ApiResponse<Map<String,Object>> generate(@PathVariable long id){long batch=gateway.generate(id);return ApiResponse.ok(Map.of("batchId",batch,"job",gateway.job(id)));}
     @PostMapping("/{id}/send") @RequirePermission("REPORT_SEND") public ApiResponse<ReportModels.SendResult> send(@PathVariable long id,HttpServletRequest request){return ApiResponse.ok(gateway.send(id,AuditService.username(request)));}
 }

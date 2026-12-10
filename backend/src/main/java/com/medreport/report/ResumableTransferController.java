@@ -16,6 +16,7 @@ import java.util.*;
 
 /** Mock resumable receiver and persisted transfer session used for integration tests. */
 @RestController
+@org.springframework.context.annotation.Profile("demo")
 @RequestMapping("/api/mock-resumable")
 public class ResumableTransferController {
     private final JdbcTemplate jdbc; private final Path root;

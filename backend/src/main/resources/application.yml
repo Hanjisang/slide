@@ -25,8 +25,8 @@ mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
 app:
-  institution-code: ${INSTITUTION_CODE:DEMO}
-  secret: ${APP_SECRET:change-this-demo-secret-before-production}
+  institution-code: ${INSTITUTION_CODE:}
+  secret: ${APP_SECRET:}
   legacy-storage-read: ${LEGACY_STORAGE_READ:false}
   slide-worker-url: ${SLIDE_WORKER_URL:http://localhost:8000}
   slide-cache-dir: ${SLIDE_CACHE_DIR:./data/slides}
@@ -36,4 +36,6 @@ app:
   storage-backup-root: ${STORAGE_BACKUP_ROOT:./data/storage-backup}
   storage-require-mount: ${STORAGE_REQUIRE_MOUNT:false}
   report-dir: ${REPORT_DIR:./data/reports}
-  mock-report-url: ${MOCK_REPORT_URL:http://localhost:8080/api/mock-report/receive}
+  report-url: ${REPORT_RECEIVER_URL:}
+  bootstrap-admin-password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+  bootstrap-admin-username: ${BOOTSTRAP_ADMIN_USERNAME:admin}

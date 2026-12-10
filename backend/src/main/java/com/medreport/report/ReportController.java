@@ -2,11 +2,7 @@ package com.medreport.report;
 
 import com.medreport.auth.RequirePermission;
 import com.medreport.common.ApiResponse;
-import com.medreport.common.BizException;
-import com.medreport.file.FileAssetService;
-import org.springframework.core.io.FileSystemResource;
-import org.springframework.core.io.InputStreamResource;
-import org.springframework.core.io.Resource;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -15,7 +11,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
@@ -26,12 +21,9 @@ public class ReportController {
     private final JdbcTemplate jdbc;
     private final ReportService service;
 
-    private final FileAssetService files;
-
-    public ReportController(JdbcTemplate jdbc, ReportService service, FileAssetService files) {
+    public ReportController(JdbcTemplate jdbc, ReportService service) {
         this.jdbc = jdbc;
         this.service = service;
-        this.files = files;
     }
 
     @GetMapping
@@ -83,22 +75,20 @@ public class ReportController {
 
     @GetMapping("/{id}/download")
     @RequirePermission({"DATA_VIEW","REPORT_GENERATE"})
-    public ResponseEntity<Resource> download(@PathVariable long id) {
-        Map<String, Object> batch = service.find(id);
-        if (batch.get("file_path") instanceof String filePath) {
-            Path path = Path.of(filePath);
-            if (Files.isRegularFile(path)) {
-                return downloadHeaders(path.getFileName().toString()).body(new FileSystemResource(path));
-            }
+    public ResponseEntity<StreamingResponseBody> download(@PathVariable long id) throws java.io.IOException {
+        var file = service.materialize(id);
+        try {
+            long size = Files.size(file.path());
+            StreamingResponseBody body = output -> {
+                try (file) {
+                    Files.copy(file.path(), output);
+                }
+            };
+            return downloadHeaders(file.path().getFileName().toString()).contentLength(size).body(body);
+        } catch (java.io.IOException | RuntimeException failure) {
+            file.close();
+            throw failure;
         }
-        var assets = jdbc.queryForList("""
-                SELECT id FROM file_asset
-                WHERE file_type='REPORT' AND business_id=? AND business_type=? AND deleted=0
-                ORDER BY id DESC LIMIT 1
-                """, Long.class, id, batch.get("report_type"));
-        if (assets.isEmpty()) throw new BizException(404, "未找到该批次的历史文件");
-        var file = files.downloadVersion(assets.getFirst(), 1);
-        return downloadHeaders(file.name()).contentLength(file.size()).body(new InputStreamResource(file.input()));
     }
 
     private ResponseEntity.BodyBuilder downloadHeaders(String filename) {

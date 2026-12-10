@@ -82,6 +82,31 @@ public class DatabaseUpgradeService implements ApplicationRunner {
         addColumn("report_job", "execution_mode", "VARCHAR(24) NOT NULL DEFAULT 'GENERATE_AND_SEND'");
         addColumn("report_job", "send_authorized", "TINYINT NOT NULL DEFAULT 0");
         addColumn("report_job", "spec_snapshot", "JSON");
+        addColumn("report_batch", "send_execution_id", "CHAR(36)");
+        addColumn("report_batch", "send_executor", "VARCHAR(64)");
+        addColumn("report_job", "created_by", "VARCHAR(64)");
+        addColumn("report_job", "triggered_by", "VARCHAR(64)");
+        addColumn("report_job", "execution_kind", "VARCHAR(24)");
+        addColumn("report_job", "send_slot_key", "VARCHAR(105)");
+        if (!hasJobIndex("uk_report_send_slot")) {
+            jdbc.update("""
+                    UPDATE report_job SET send_slot_key=CONCAT(plan_id,'|',DATE_FORMAT(scheduled_at,'%Y-%m-%dT%H:%i:%s'))
+                    WHERE plan_id IS NOT NULL AND execution_mode='GENERATE_AND_SEND' AND send_slot_key IS NULL
+                    """);
+            jdbc.execute("ALTER TABLE report_job ADD UNIQUE KEY uk_report_send_slot(send_slot_key)");
+        }
+        if (hasJobIndex("uk_report_job_schedule")) {
+            jdbc.execute("ALTER TABLE report_job DROP INDEX uk_report_job_schedule");
+        }
+        addColumn("report_job", "generation_key", "CHAR(64)");
+        addColumn("report_job", "generation_revision", "INT NOT NULL DEFAULT 1");
+        addColumn("report_job", "regeneration_reason", "VARCHAR(500)");
+        if (jdbc.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.STATISTICS
+                WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='report_job' AND INDEX_NAME='uk_report_generation'
+                """, Integer.class) == 0) {
+            jdbc.execute("ALTER TABLE report_job ADD UNIQUE KEY uk_report_generation(generation_key,generation_revision)");
+        }
         addColumn("report_job", "send_operator", "VARCHAR(64) NOT NULL DEFAULT 'SYSTEM'");
         addColumn("storage_target", "mount_alias", "VARCHAR(16) NOT NULL DEFAULT 'LEGACY'");
         addColumn("report_spec", "file_structure", "VARCHAR(20) NOT NULL DEFAULT 'ENVELOPE'");
@@ -159,5 +184,11 @@ public class DatabaseUpgradeService implements ApplicationRunner {
                 WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND INDEX_NAME=?
                 """, Integer.class, table, index);
         if (count != null && count == 0) jdbc.execute("CREATE " + type + " INDEX " + index + " ON " + table + "(" + columns + ")");
+    }
+    private boolean hasJobIndex(String name) {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.STATISTICS
+                WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='report_job' AND INDEX_NAME=?
+                """, Integer.class,name) > 0;
     }
 }

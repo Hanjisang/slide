@@ -82,7 +82,8 @@ public class StorageTargetService {
     private StorageTarget map(Map<String, Object> row) {
         return new StorageTarget(((Number) row.get("id")).longValue(), String.valueOf(row.get("name")),
                 String.valueOf(row.get("storage_type")), String.valueOf(row.get("endpoint")),
-                cipher.decrypt((String) row.get("access_key_encrypted")), cipher.decrypt((String) row.get("secret_key_encrypted")),
+                "S3".equals(row.get("storage_type")) ? cipher.decrypt((String) row.get("access_key_encrypted")) : null,
+                "S3".equals(row.get("storage_type")) ? cipher.decrypt((String) row.get("secret_key_encrypted")) : null,
                 String.valueOf(row.get("bucket")), row.get("base_path") == null ? "" : String.valueOf(row.get("base_path")),
                 String.valueOf(row.get("storage_class")), bool(row.get("enabled")), String.valueOf(row.getOrDefault("mount_alias","LEGACY")));
     }

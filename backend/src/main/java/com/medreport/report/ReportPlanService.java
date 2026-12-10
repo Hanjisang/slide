@@ -116,7 +116,7 @@ public class ReportPlanService {
         var identity = !automaticallySend && "MANUAL".equals(plan.get("frequency_type")) ? end : slot;
         return gateway.createJob(Map.of("specId",plan.get("spec_id"),"planId",id(plan),"priority",plan.get("priority"),
                 "executionMode",plan.get("execution_mode"),"scheduledAt",identity.toString(),"periodStart",start,"periodEnd",end,
-                "operator",operator), "SCHEDULE", automaticallySend && bool(plan.get("send_authorized")));
+                "operator",operator), "SCHEDULE", automaticallySend && bool(plan.get("send_authorized")), operator);
     }
 
     private long execute(Map<String,Object> plan, LocalDateTime slot, String operator){

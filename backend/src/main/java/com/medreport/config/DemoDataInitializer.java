@@ -10,11 +10,14 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Component;
 
 @Component
+@org.springframework.context.annotation.Profile("demo")
 @Order(-50)
 public class DemoDataInitializer implements ApplicationRunner {
     private final JdbcTemplate jdbc;
     private final SecretCipher cipher;
     private final String sourceJdbcUrl;
+    @Value("${spring.datasource.password}")
+    private String databasePassword;
 
     public DemoDataInitializer(JdbcTemplate jdbc, SecretCipher cipher,
                                @Value("${MOCK_SOURCE_JDBC_URL:jdbc:mysql://localhost:3306/mock_hospital?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}") String sourceJdbcUrl) {
@@ -25,6 +28,10 @@ public class DemoDataInitializer implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
+        var source = new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                new org.springframework.core.io.ClassPathResource("demo-data.sql"));
+        source.setSqlScriptEncoding("UTF-8");
+        source.execute(java.util.Objects.requireNonNull(jdbc.getDataSource()));
         BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
         if (jdbc.queryForObject("SELECT COUNT(*) FROM sys_user WHERE username='admin'", Integer.class) == 0) {
             jdbc.update("INSERT INTO sys_user(username,password_hash,display_name,role,enabled) VALUES (?,?,?,?,1)",
@@ -32,17 +39,12 @@ public class DemoDataInitializer implements ApplicationRunner {
         }
         createDemoUser(encoder, "operator", "Operator@123", "演示操作员", "OPERATOR");
         createDemoUser(encoder, "viewer", "Viewer@123", "演示查看者", "VIEWER");
-        createStorageTarget("默认文件存储", "HOT");
-        createStorageTarget("默认文件归档", "ARCHIVE");
-        createStorageTarget("默认文件备份", "BACKUP");
-        Long hotId = jdbc.queryForObject("SELECT id FROM storage_target WHERE storage_class='HOT' AND enabled=1 ORDER BY id LIMIT 1", Long.class);
-        jdbc.update("UPDATE slide_file SET storage_target_id=?,storage_class='HOT' WHERE storage_target_id IS NULL", hotId);
         if (jdbc.queryForObject("SELECT COUNT(*) FROM data_source_config WHERE code='MOCK_HIS'", Integer.class) == 0) {
             jdbc.update("""
                     INSERT INTO data_source_config(name,code,connector_type,system_type,database_type,host,port,database_name,username,password_encrypted,jdbc_url,enabled)
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,1)
                     """, "Mock HIS", "MOCK_HIS", "DATABASE", "HIS", "MYSQL", "mysql", 3306,
-                    "mock_hospital", "medical", cipher.encrypt("medical123"), sourceJdbcUrl);
+                    "mock_hospital", "medical", cipher.encrypt(databasePassword), sourceJdbcUrl);
         }
         Long sourceId = jdbc.queryForObject("SELECT id FROM data_source_config WHERE code='MOCK_HIS'", Long.class);
         if (jdbc.queryForObject("SELECT COUNT(*) FROM collect_task WHERE task_name='Mock HIS 患者采集'", Integer.class) == 0) {
@@ -65,12 +67,4 @@ public class DemoDataInitializer implements ApplicationRunner {
         }
     }
 
-    private void createStorageTarget(String name, String storageClass) {
-        if (jdbc.queryForObject("SELECT COUNT(*) FROM storage_target WHERE storage_type='FILE' AND storage_class=?", Integer.class, storageClass) == 0) {
-            jdbc.update("""
-                    INSERT INTO storage_target(name,storage_type,bucket,base_path,storage_class,mount_alias,enabled)
-                    VALUES (?,'FILE','','',?,?,1)
-                    """, name, storageClass, "HOT".equals(storageClass) ? "LEGACY" : storageClass);
-        }
-    }
 }

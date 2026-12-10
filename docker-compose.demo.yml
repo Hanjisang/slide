@@ -1,0 +1,9 @@
+services:
+  mysql:
+    volumes:
+      - ./deploy/mysql/demo-init.sql:/docker-entrypoint-initdb.d/01-demo.sql:ro
+  backend:
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
+      REPORT_RECEIVER_URL: http://backend:8080/api/mock-report/receive
+      MOCK_SOURCE_JDBC_URL: jdbc:mysql://mysql:3306/mock_hospital?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false

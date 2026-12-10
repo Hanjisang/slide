@@ -26,10 +26,14 @@ public class ReportService {
     private final FileAssetService files;
     private final AlertService alerts;
     private final String defaultEndpoint;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.transaction.support.TransactionTemplate transactions;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.core.env.Environment environment;
 
     public ReportService(JdbcTemplate jdbc, List<ReportExporter> exporters, List<ReportSender> senders, AuditService audit,
                          ReportPackageBuilder packageBuilder, FileAssetService files, AlertService alerts,
-                         @Value("${app.mock-report-url}") String defaultEndpoint) {
+                         @Value("${app.report-url}") String defaultEndpoint) {
         this.jdbc = jdbc;
         this.exporters = exporters;
         this.senders = senders;
@@ -111,67 +115,104 @@ public class ReportService {
         String endpoint = configuredEndpoint == null || configuredEndpoint.isBlank()
                 ? ("HTTP".equalsIgnoreCase(senderType) ? defaultEndpoint : null)
                 : configuredEndpoint;
+        if (Set.of("HTTP","HTTP_RESUMABLE").contains(senderType)) {
+            if (endpoint == null || endpoint.isBlank()) throw new BizException("未配置上报接收地址");
+            try {
+                var uri = java.net.URI.create(endpoint);
+                if (environment != null && !environment.acceptsProfiles(org.springframework.core.env.Profiles.of("demo"))
+                        && uri.getPath() != null && (uri.getPath().startsWith("/api/mock-report") || uri.getPath().startsWith("/api/mock-resumable"))) {
+                    throw new IllegalArgumentException();
+                }
+                if (!Set.of("http","https").contains(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null) {
+                    throw new IllegalArgumentException();
+                }
+            } catch (IllegalArgumentException ex) {
+                throw new BizException("上报接收地址无效");
+            }
+        }
         try (SendFile original = materialize(batchId, batch)) {
             Path filePath = original.path();
             if ("FILE".equals(senderType) && (endpoint == null || endpoint.isBlank()) && batch.get("file_path") instanceof String path) {
                 endpoint = Path.of(path).toAbsolutePath().getParent().resolve("outbox").toString();
             }
-            int claimed = jdbc.update("""
-                    UPDATE report_batch SET status='REPORTING',next_retry_time=NULL
-                    WHERE id=? AND status=? AND retry_count=?
-                    """, batchId, status, batch.get("retry_count"));
+            String execution = UUID.randomUUID().toString();
+            int claimed = claim(batchId, status, batch.get("retry_count"), execution, operator);
             if (claimed == 0) throw new BizException("批次已由其他执行器领取");
-            // An interrupted send can have reached the receiver. REPORTING is never
-            // retried automatically because the receiver may not support idempotency.
-            SendResult result;
+            SendResult delivered;
             try {
-                result = sender.send(new ReportPackage(batchId, filePath, endpoint, senderType));
+                delivered = sender.send(new ReportPackage(batchId, filePath, endpoint, senderType));
             } catch (RuntimeException failure) {
-                result = SendResult.unknown("发送过程异常，需核对接收结果");
+                delivered = SendResult.unknown("发送过程异常，需核对接收结果");
             }
-            if (result.message() == null) result = new SendResult(result.success(), "发送方未返回详情", result.delivery());
-            if (result.success()) {
-                if (jdbc.update("UPDATE report_batch SET status='SUCCESS',success_count=total_count,failed_count=0,reported_at=NOW(),last_error=NULL WHERE id=? AND status='REPORTING'", batchId) == 0) return result;
-                jdbc.update("UPDATE report_record SET status='SUCCESS',error_message=NULL WHERE batch_id=?", batchId);
-            } else if (result.delivery() == Delivery.UNKNOWN) {
-                jdbc.update("UPDATE report_batch SET status='DELIVERY_UNKNOWN',next_retry_time=NULL,last_error=? WHERE id=? AND status='REPORTING'",
-                        result.message(), batchId);
-            } else {
-                int retries=((Number)batch.get("retry_count")).intValue()+1;
-                LocalDateTime next=!"HTTP_RESUMABLE".equals(senderType)||retries>=4?null:LocalDateTime.now().plusMinutes(switch(retries){case 1->1;case 2->5;default->30;});
-                if (jdbc.update("UPDATE report_batch SET status='FAILED',failed_count=total_count,retry_count=?,next_retry_time=?,last_error=? WHERE id=? AND status='REPORTING'",
-                        retries, next, result.message(), batchId) == 0) return result;
-                jdbc.update("UPDATE report_record SET status='FAILED',error_message=? WHERE batch_id=?", result.message(), batchId);
-                alerts.emit("REPORT_FAILED",retries>=4?"CRITICAL":"WARNING","REPORT",batchId,
-                        "上报失败（第 "+retries+" 次）: "+result.message());
+            var result = new SendResult(delivered.success(), Objects.toString(delivered.message(), "发送方未返回详情"), delivered.delivery());
+            try {
+                transactions.executeWithoutResult(tx -> finish(batch, batchId, execution, operator, result));
+            } catch (RuntimeException failure) {
+                return SendResult.unknown("结果落库未确认，批次保持隔离并须核对接收结果");
             }
-            if (batch.get("report_job_id") != null) {
-                jdbc.update("""
-                        UPDATE report_job j JOIN report_batch b ON b.id=j.batch_id
-                        SET j.status=b.status,j.finished_at=NOW(),j.result_message=?
-                        WHERE b.id=? AND b.status IN ('SUCCESS','FAILED','DELIVERY_UNKNOWN') AND j.send_authorized=1
-                        """, result.message(), batchId);
-            }
-            audit.log(operator, "SYSTEM".equals(operator) ? "自动上报" : "人工上报", "数据上报", batchId, result.delivery().name(), result.message());
             return result;
         }
     }
 
+    private int claim(long id, String status, Object retries, String execution, String operator) {
+        return jdbc.update("""
+                UPDATE report_batch SET status='REPORTING',next_retry_time=NULL,send_execution_id=?,send_executor=?
+                WHERE id=? AND status=? AND retry_count=? AND send_execution_id IS NULL
+                """, execution,operator,id,status,retries);
+    }
+
+    private void finish(Map<String,Object> batch, long id, String execution, String operator, SendResult result) {
+        String status = switch (result.delivery()) {
+            case SUCCESS -> "SUCCESS";
+            case FAILED -> "FAILED";
+            case UNKNOWN -> "DELIVERY_UNKNOWN";
+        };
+        int retries = ((Number)batch.get("retry_count")).intValue();
+        if (result.delivery() == Delivery.FAILED) retries++;
+        LocalDateTime next = null;
+        if (result.delivery() == Delivery.FAILED && "HTTP_RESUMABLE".equals(batch.get("sender_type")) && retries < 4) {
+            next = LocalDateTime.now().plusMinutes(switch (retries) {case 1 -> 1; case 2 -> 5; default -> 30;});
+        }
+        String message = result.message().substring(0, Math.min(result.message().length(), 1000));
+        String error = result.success() ? null : message;
+        int changed = jdbc.update("""
+                UPDATE report_batch SET status=?,retry_count=?,next_retry_time=?,last_error=?,send_execution_id=NULL,
+                    success_count=IF(?='SUCCESS',total_count,0),failed_count=IF(?='FAILED',total_count,0),
+                    reported_at=IF(?='SUCCESS',NOW(),reported_at)
+                WHERE id=? AND status='REPORTING' AND send_execution_id=?
+                """, status,retries,next,error,status,status,status,id,execution);
+        if (changed != 1) throw new IllegalStateException("Delivery execution ownership changed");
+        jdbc.update("UPDATE report_record SET status=?,error_message=? WHERE batch_id=?", status,error,id);
+        if (batch.get("report_job_id") != null) {
+            int jobs = jdbc.update("""
+                    UPDATE report_job SET status=?,finished_at=NOW(),result_message=?
+                    WHERE id=? AND batch_id=? AND send_authorized=1
+                    """, status,message,batch.get("report_job_id"),id);
+            if (jobs != 1) throw new IllegalStateException("Authorized report job missing while committing delivery result");
+        }
+        audit.log(operator, "SYSTEM".equals(operator) ? "自动上报" : "人工上报", "数据上报", id, result.delivery().name(),
+                "执行 " + execution + "，" + message.substring(0, Math.min(message.length(), 900)));
+        if (result.delivery() == Delivery.FAILED && alerts != null) {
+            alerts.emit("REPORT_FAILED",retries>=4?"CRITICAL":"WARNING","REPORT",id,"上报失败（第 "+retries+" 次）");
+        }
+    }
+
+    SendFile materialize(long batchId) {
+        return materialize(batchId, find(batchId));
+    }
+
     private SendFile materialize(long batchId, Map<String,Object> batch) {
         var assets = jdbc.queryForList("""
-                SELECT a.id,a.file_name,v.file_size,v.md5 FROM file_asset a
+                SELECT a.id,a.file_name,a.deleted,v.file_size,v.md5 FROM file_asset a
                 LEFT JOIN file_version v ON v.file_id=a.id AND v.version_no=1
-                WHERE a.file_type='REPORT' AND a.business_id=? AND a.business_type=? AND a.deleted=0
+                WHERE a.file_type='REPORT' AND a.business_id=? AND a.business_type=?
                 ORDER BY a.id LIMIT 1
                 """, batchId, batch.get("report_type"));
         if (assets.isEmpty()) {
-            if (batch.get("file_path") instanceof String value && java.nio.file.Files.isRegularFile(Path.of(value))) {
-                return new SendFile(Path.of(value), null);
-            }
-            throw new BizException("找不到原批次文件");
+            throw new BizException(404, "历史批次原件未登记，请离线核验并登记原始副本");
         }
         var asset = assets.getFirst();
-        if (asset.get("md5") == null || asset.get("file_size") == null) {
+        if (bool(asset.get("deleted")) || asset.get("md5") == null || asset.get("file_size") == null) {
             throw new BizException("原始上报文件版本缺失，不能以其他版本替代");
         }
         Path directory = null;
@@ -200,7 +241,7 @@ public class ReportService {
         }
     }
 
-    private record SendFile(Path path, Path directory) implements AutoCloseable {
+    record SendFile(Path path, Path directory) implements AutoCloseable {
         @Override public void close() {
             if (directory != null) ReportArchive.clean(directory);
         }
@@ -214,11 +255,17 @@ public class ReportService {
         }
     }
 
-    @Transactional
     public void reconcileDelivery(long id, String outcome, String reason, String operator) {
         if (!Set.of("RECEIVED", "NOT_RECEIVED").contains(outcome) || reason == null || reason.isBlank() || reason.length() > 500) {
             throw new BizException("请选择核对结果并填写核对依据（最多 500 字）");
         }
+        if (!"DELIVERY_UNKNOWN".equals(find(id).get("status"))) throw new BizException("批次尚未进入可核对状态");
+        try (SendFile ignored = materialize(id)) {
+            transactions.executeWithoutResult(tx -> reconcileVerifiedDelivery(id, outcome, reason, operator));
+        }
+    }
+
+    private void reconcileVerifiedDelivery(long id, String outcome, String reason, String operator) {
         var rows = jdbc.queryForList("SELECT * FROM report_batch WHERE id=? FOR UPDATE", id);
         if (rows.isEmpty()) throw new BizException("上报批次不存在");
         var batch = rows.getFirst();
@@ -228,8 +275,7 @@ public class ReportService {
                 UPDATE report_batch SET status=?,next_retry_time=NULL,last_error=?,
                     success_count=IF(?,total_count,0),failed_count=IF(?,0,total_count),
                     reported_at=IF(?,NOW(),reported_at)
-                WHERE id=? AND (status='DELIVERY_UNKNOWN'
-                   OR (status='REPORTING' AND updated_at < DATE_SUB(NOW(),INTERVAL 30 MINUTE)))
+                WHERE id=? AND status='DELIVERY_UNKNOWN' AND send_execution_id IS NULL
                 """, status, received ? null : "接收方确认未收到", received, received, received, id);
         if (changed == 0) throw new BizException("批次尚未进入可核对状态");
         jdbc.update("INSERT INTO report_delivery_review(batch_id,outcome,reason,operator) VALUES (?,?,?,?)",

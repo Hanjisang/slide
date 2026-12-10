@@ -27,9 +27,10 @@ public class ResumableHttpReportSender implements ReportSender {
     }
     @Override public boolean supports(String senderType){return "HTTP_RESUMABLE".equalsIgnoreCase(senderType);}
     @Override public SendResult send(ReportPackage p){
+        String upload = null;
         try { Path file=p.path(); long total=Files.size(file); int chunk=8*1024*1024;
             String local = sha(file);
-            String upload = resumeOrInit(p, total, chunk, local);
+            upload = resumeOrInit(p, total, chunk, local);
             int n = Math.toIntExact((total + chunk - 1) / chunk);
             Map<?,?> st=client.get().uri(p.endpoint()+"/"+upload+"/status").retrieve().body(Map.class); Set<Integer> done=new HashSet<>(); Object sd=((Map<?,?>)st.get("data")).get("uploadedChunks"); if(sd instanceof List<?> l)for(Object x:l)done.add(((Number)x).intValue());
             try(RandomAccessFile in=new RandomAccessFile(file.toFile(),"r")){byte[] buf=new byte[chunk]; for(int i=0;i<n;i++){if(done.contains(i))continue;in.seek((long)i*chunk);int len=in.read(buf);byte[] payload=Arrays.copyOf(buf,len);String sha=sha(payload);client.post().uri(p.endpoint()+"/"+upload+"/chunks/"+i).contentType(MediaType.APPLICATION_OCTET_STREAM).header("X-Chunk-SHA256",sha).header("Content-Range","bytes "+((long)i*chunk)+"-"+((long)i*chunk+len-1)+"/"+total).body(new ByteArrayResource(payload)).retrieve().toBodilessEntity();}}
@@ -38,8 +39,9 @@ public class ResumableHttpReportSender implements ReportSender {
             boolean verified = local.equalsIgnoreCase(remote);
             jdbc.update("UPDATE report_transfer_session SET status=?,last_activity_at=NOW() WHERE batch_id=? AND sender_type='HTTP_RESUMABLE' AND remote_upload_id=?",
                     verified ? "SUCCESS" : "FAILED", p.batchId(), upload);
-            return new SendResult(verified, verified ? "SHA-256 verified" : "remote SHA-256 mismatch");
-        }catch(Exception e){alerts.emit("REPORT_TRANSFER_FAILED","WARNING","REPORT",p.batchId(),"断点续传失败，请检查接收端状态");return new SendResult(false,"断点续传失败，请检查接收端状态");}
+            return verified ? new SendResult(true,"SHA-256 verified") : SendResult.unknown("接收端 SHA-256 不一致，需核对已存文件");
+        }catch(Exception e){alerts.emit("REPORT_TRANSFER_FAILED","WARNING","REPORT",p.batchId(),"断点续传失败，请检查接收端状态");return upload == null ? SendResult.unknown("未确认接收端会话，须核对")
+                : new SendResult(false,"已登记会话可继续断点续传");}
     }
 
     private String resumeOrInit(ReportPackage report, long total, int chunkSize, String hash) {

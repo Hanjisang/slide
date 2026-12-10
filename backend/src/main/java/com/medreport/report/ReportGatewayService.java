@@ -24,6 +24,8 @@ public class ReportGatewayService {
     private final TransactionTemplate transactions;
     @org.springframework.beans.factory.annotation.Value("${app.report-dir}")
     private String reportDirectory;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.core.env.Environment environment;
     public ReportGatewayService(JdbcTemplate jdbc, ReportPackageBuilder builder, List<ReportExporter> exporters, FileAssetService files,
                                 AuditService audit, AlertService alerts, ReportService legacy, TransactionTemplate transactions) {
         this.jdbc=jdbc; this.builder=builder; this.exporters=exporters; this.files=files; this.audit=audit; this.alerts=alerts; this.legacy=legacy;
@@ -43,7 +45,8 @@ public class ReportGatewayService {
                 || !Set.of("JSON","ZIP").contains(b.getOrDefault("fileFormat","JSON")))) {
             throw new BizException("RECORDS requires JSON output");
         }
-        int demo=bool(b.getOrDefault("demo",true))?1:0;
+        int demo=bool(b.getOrDefault("demo",false))?1:0;
+        if (demo == 1 && !demoAllowed()) throw new BizException("正式环境不能启用演示规范");
         if(id==null){jdbc.update("INSERT INTO report_spec(spec_code,spec_name,authority_name,region_code,business_type,version,effective_from,effective_to,file_format,encoding,compression_type,file_structure,file_naming_rule,transport_mode,default_frequency,demo,enabled) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",code,name,b.get("authorityName"),b.get("regionCode"),b.getOrDefault("businessType","PATHOLOGY"),version,b.get("effectiveFrom"),b.get("effectiveTo"),b.getOrDefault("fileFormat","JSON"),b.getOrDefault("encoding","UTF-8"),compression,structure,b.get("fileNamingRule"),b.getOrDefault("transportMode","HTTP"),b.get("defaultFrequency"),demo,bool(b.getOrDefault("enabled",true))?1:0); return jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class);}
         jdbc.update("UPDATE report_spec SET spec_code=?,spec_name=?,authority_name=?,region_code=?,business_type=?,version=?,effective_from=?,effective_to=?,file_format=?,encoding=?,compression_type=?,file_structure=?,file_naming_rule=?,transport_mode=?,default_frequency=?,demo=?,enabled=? WHERE id=?",code,name,b.get("authorityName"),b.get("regionCode"),b.getOrDefault("businessType","PATHOLOGY"),version,b.get("effectiveFrom"),b.get("effectiveTo"),b.getOrDefault("fileFormat","JSON"),b.getOrDefault("encoding","UTF-8"),compression,structure,b.get("fileNamingRule"),b.getOrDefault("transportMode","HTTP"),b.get("defaultFrequency"),demo,bool(b.getOrDefault("enabled",true))?1:0,id); return id;
     }
@@ -88,7 +91,7 @@ public class ReportGatewayService {
                 body.getOrDefault("sortOrder",0),bool(body.getOrDefault("enabled",true))};
     }
 
-    @Transactional public long createJob(Map<String,Object> b, String trigger, boolean canSend){
+    @Transactional public long createJob(Map<String,Object> b, String trigger, boolean canSend, String actor){
         String mode = Objects.toString(b.get("executionMode"), "");
         boolean only = "GENERATE_ONLY".equals(mode);
         if (!only && !"GENERATE_AND_SEND".equals(mode)) throw new BizException("必须明确选择任务执行模式");
@@ -101,16 +104,71 @@ public class ReportGatewayService {
             throw new BizException("请选择待上报记录");
         }
         var snapshot = snapshot(specId, spec);
-        try { jdbc.update("INSERT INTO report_job(job_no,plan_id,spec_id,trigger_type,scheduled_at,priority,execution_mode,period_start,period_end,send_authorized,spec_snapshot,send_operator,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'WAITING')",
-                no,planId,specId,trigger,scheduled,priority,mode,b.get("periodStart"),b.get("periodEnd"),!only,snapshot.encode(), "SCHEDULE".equals(trigger) ? b.getOrDefault("operator","SYSTEM") : "SYSTEM"); }
+        String sendSlot = !only && planId != null ? planId + "|" +
+                scheduled.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")) : null;
+        String generationKey = null;
+        if (only && planId != null && b.get("periodEnd") != null && b.get("periodStart") != null) {
+            jdbc.queryForObject("SELECT id FROM report_plan WHERE id=? FOR UPDATE", Long.class, planId);
+            generationKey = generationKey(planId, specId, String.valueOf(spec.get("version")),
+                    b.get("periodStart"), b.get("periodEnd"));
+            var previous = jdbc.queryForList("""
+                    SELECT id FROM report_job
+                    WHERE generation_key=? OR (generation_key IS NULL AND plan_id=? AND spec_id=?
+                      AND execution_mode='GENERATE_ONLY' AND period_start=? AND period_end=?
+                      AND JSON_UNQUOTE(JSON_EXTRACT(spec_snapshot,'$.spec.version'))=?)
+                    ORDER BY generation_revision DESC,id DESC LIMIT 1 FOR UPDATE
+                    """, Long.class, generationKey, planId, specId, b.get("periodStart"), b.get("periodEnd"),
+                    String.valueOf(spec.get("version")));
+            if (!previous.isEmpty()) {
+                long existing = previous.getFirst();
+                jdbc.update("UPDATE report_job SET generation_key=? WHERE id=? AND generation_key IS NULL",generationKey,existing);
+                return existing;
+            }
+        }
+        try { jdbc.update("INSERT INTO report_job(job_no,plan_id,spec_id,trigger_type,scheduled_at,priority,execution_mode,period_start,period_end,send_authorized,spec_snapshot,send_operator,created_by,triggered_by,execution_kind,generation_key,send_slot_key,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'WAITING')",
+                no,planId,specId,trigger,scheduled,priority,mode,b.get("periodStart"),b.get("periodEnd"),!only,snapshot.encode(), actor,actor,actor,"MANUAL".equals(trigger) ? "MANUAL_QUEUE" : ("SYSTEM".equals(actor) ? "SCHEDULED" : "MANUAL_PLAN"),generationKey,sendSlot); }
         catch(org.springframework.dao.DuplicateKeyException e){
-            if(planId!=null) return jdbc.queryForObject("SELECT id FROM report_job WHERE plan_id=? AND scheduled_at=? FOR UPDATE",Long.class,planId,scheduled);
+            if(sendSlot!=null) return jdbc.queryForObject("SELECT id FROM report_job WHERE send_slot_key=? FOR UPDATE",Long.class,sendSlot);
             throw e;
         }
         long id=jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class); Object ids=b.get("caseIds");
         if(ids instanceof List<?> list) for(Object x:list) if(x instanceof Number n) jdbc.update("INSERT IGNORE INTO report_job_item(job_id,business_type,business_id,snapshot_version) VALUES (?,?,?,?)",id,spec.get("business_type"),n.longValue(),UUID.randomUUID().toString());
         return id;
     }
+    private String generationKey(long planId, long specId, String version, Object start, Object end) {
+        try {
+            var value = planId + "|" + specId + "|" + version + "|" + start + "|" + end;
+            return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    @Transactional
+    public long regenerate(long id, String reason, String actor) {
+        if (reason == null || reason.isBlank() || reason.length() > 500) throw new BizException("请填写重新生成原因");
+        var original = one("SELECT * FROM report_job WHERE id=? FOR UPDATE", id, "任务不存在");
+        if (!"GENERATE_ONLY".equals(original.get("execution_mode"))
+                || !Set.of("GENERATED","FAILED","BLOCKED").contains(original.get("status"))
+                || original.get("spec_snapshot") == null || original.get("generation_key") == null) {
+            throw new BizException("当前任务不可重新生成");
+        }
+        String key = String.valueOf(original.get("generation_key"));
+        var latest = jdbc.queryForList("SELECT id,generation_revision,status FROM report_job WHERE generation_key=? ORDER BY generation_revision DESC LIMIT 1 FOR UPDATE", key).getFirst();
+        if (((Number)latest.get("id")).longValue() != id) throw new BizException("请从最新版本重新生成");
+        int revision = ((Number)latest.get("generation_revision")).intValue() + 1;
+        jdbc.update("""
+                INSERT INTO report_job(job_no,spec_id,trigger_type,scheduled_at,priority,execution_mode,period_start,period_end,
+                    send_authorized,spec_snapshot,send_operator,created_by,triggered_by,execution_kind,generation_key,generation_revision,regeneration_reason,status)
+                VALUES (?,?,'REGENERATE',NOW(),?,'GENERATE_ONLY',?,?,0,?,'SYSTEM',?,?,'MANUAL_REGENERATION',?,?,?,'WAITING')
+                """, "RJ"+UUID.randomUUID().toString().replace("-",""), original.get("spec_id"), original.get("priority"),
+                original.get("period_start"),original.get("period_end"),original.get("spec_snapshot"),actor,actor,key,revision,reason.trim());
+        long created = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        audit.log(actor,"重新生成报表","数据上报",created,"SUCCESS","原任务 " + id + "，版本 " + revision + "，" + reason.trim());
+        return created;
+    }
+
     public List<Map<String,Object>> jobs(){return jdbc.queryForList("SELECT * FROM report_job ORDER BY priority DESC,scheduled_at ASC,id ASC LIMIT 500");}
     public Map<String,Object> job(long id){return one("SELECT * FROM report_job WHERE id=?",id,"上报任务不存在");}
     public List<Map<String,Object>> prechecks(){return jdbc.queryForList("SELECT * FROM report_precheck ORDER BY id DESC LIMIT 300");}
@@ -287,14 +345,14 @@ public class ReportGatewayService {
             }
         }
         var outstanding = jdbc.queryForList("""
-                SELECT b.id,j.send_operator FROM report_job j JOIN report_batch b ON b.id=j.batch_id
+                SELECT b.id,j.triggered_by FROM report_job j JOIN report_batch b ON b.id=j.batch_id
                 WHERE j.execution_mode='GENERATE_AND_SEND' AND j.send_authorized=1
                   AND j.status='READY' AND b.status='READY' AND b.sender_type<>'NONE'
                 ORDER BY j.priority DESC,j.id LIMIT 10
                 """);
         for (var batch : outstanding) {
             try {
-                legacy.send(((Number) batch.get("id")).longValue(), Objects.toString(batch.get("send_operator"), "SYSTEM"));
+                legacy.send(((Number) batch.get("id")).longValue(), "SYSTEM");
             } catch (Exception ex) {
                 org.slf4j.LoggerFactory.getLogger(ReportGatewayService.class).warn("Could not send pending batch {}", batch.get("id"), ex);
             }
@@ -318,6 +376,7 @@ public class ReportGatewayService {
     private Iterable<Map<String,Object>> extract(Map<String,Object> job, ReportSpecSnapshot snapshot, List<Long> ids) {
         var spec = snapshot.spec();
         String type = String.valueOf(spec.get("business_type"));
+        if (bool(spec.get("demo")) && !demoAllowed()) throw new BizException("演示规范仅可在演示环境使用");
         if (!bool(spec.get("enabled"))) throw new BizException("上报规范已停用");
         var effectiveDate = dateTime(job.get("scheduled_at")).toLocalDate();
         var start = spec.get("effective_from");
@@ -344,6 +403,10 @@ public class ReportGatewayService {
         return builder.buildPeriod(type, dateTime(job.get("period_start")), dateTime(job.get("period_end")));
     }
 
+
+    private boolean demoAllowed() {
+        return environment != null && environment.acceptsProfiles(org.springframework.core.env.Profiles.of("demo"));
+    }
 
     private LocalDateTime dateTime(Object value) {
         if (value instanceof LocalDateTime dateTime) return dateTime;

@@ -18,7 +18,15 @@ public class SecretCipher {
     private final SecretKeySpec key;
     private final SecureRandom random = new SecureRandom();
 
-    public SecretCipher(@Value("${app.secret}") String secret) throws Exception {
+    public SecretCipher(@Value("${app.secret}") String secret,
+                        @Value("${app.legacy-secret-migration:false}") boolean legacySecret,
+                        @Value("${spring.main.web-application-type:servlet}") String webType,
+                        @Value("${app.scheduling-enabled:true}") boolean scheduling) throws Exception {
+        if (!(legacySecret && !scheduling && "none".equals(webType))
+                && (secret.length() < 32 || java.util.Set.of("medical-report-demo-secret-change-me",
+                "change-this-demo-secret-before-production").contains(secret))) {
+            throw new IllegalStateException("Set a non-default APP_SECRET of at least 32 characters");
+        }
         byte[] keyBytes = MessageDigest.getInstance("SHA-256").digest(secret.getBytes(StandardCharsets.UTF_8));
         this.key = new SecretKeySpec(keyBytes, "AES");
     }

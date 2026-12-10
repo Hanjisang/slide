@@ -1,0 +1,41 @@
+name: V0.5 technical gate
+on:
+  push:
+    branches: [feature/v0.5-data-collection-reporting]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  technical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go-parser/go.mod
+          cache-dependency-path: go-parser/go.sum
+      - run: mvn -B -f backend/pom.xml test
+      - run: npm ci && npm run build
+        working-directory: frontend
+      - run: go test ./...
+        working-directory: go-parser
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libopenslide0
+          python -m pip install -r requirements-test.txt
+          python -m pytest
+        working-directory: slide-worker
+      - name: Check Compose and application HTTP methods
+        shell: pwsh
+        run: ./scripts/check-v05-release-static.ps1

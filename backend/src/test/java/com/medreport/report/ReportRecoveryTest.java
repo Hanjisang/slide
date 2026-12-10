@@ -33,12 +33,19 @@ class ReportRecoveryTest {
         var jdbc = mock(JdbcTemplate.class);
         var sender = mock(ReportSender.class);
         when(sender.supports("HTTP")).thenReturn(true);
-        var service = new ReportService(jdbc, List.of(), List.of(sender), null, null, null, null, "http://localhost");
+        var files = mock(com.medreport.file.FileAssetService.class);
+        var service = new ReportService(jdbc, List.of(), List.of(sender), null, null, files, null, "http://localhost");
         var path = Files.writeString(root.resolve("report.json"), "{}");
         when(jdbc.queryForList(anyString(), eq(9L))).thenReturn(List.of(
-                Map.of("status", "READY", "sender_type", "HTTP", "file_path", path.toString(), "retry_count", 0)));
-        when(jdbc.update(contains("SET status='REPORTING'"), eq(9L), eq("READY"), eq(0))).thenReturn(0);
+                Map.of("status", "READY", "sender_type", "HTTP", "report_type", "PATIENT", "file_path", path.toString(), "retry_count", 0)));
+        when(jdbc.queryForList(contains("FROM file_asset"),eq(9L),eq("PATIENT")))
+                .thenReturn(List.of(Map.of("id", 11L, "file_name", "report.json", "file_size", 2L,
+                        "md5", "99914b932bd37a50b983c5e7c90ae93b")));
+        when(files.downloadVersion(11,1)).thenReturn(new com.medreport.file.FileAssetService.DownloadFile(
+                "report.json",2,Files.newInputStream(path)));
+        when(jdbc.update(contains("SET status='REPORTING'"), anyString(), eq("SYSTEM"), eq(9L), eq("READY"), eq(0))).thenReturn(0);
         assertThrows(com.medreport.common.BizException.class, () -> service.send(9, "SYSTEM"));
+        verify(jdbc).update(contains("SET status='REPORTING'"), anyString(), eq("SYSTEM"), eq(9L), eq("READY"), eq(0));
         verify(sender, never()).send(any());
     }
 }

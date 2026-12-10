@@ -31,8 +31,12 @@ public class SystemController {
         this.snapshots = snapshots;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.core.env.Environment environment;
+
     @GetMapping("/ping")
-    public ApiResponse<Map<String, Object>> ping() { return ApiResponse.ok(Map.of("status", "UP", "time", LocalDateTime.now())); }
+    public ApiResponse<Map<String, Object>> ping() { return ApiResponse.ok(Map.of("status", "UP", "time", LocalDateTime.now(),
+            "demo", environment != null && environment.acceptsProfiles(org.springframework.core.env.Profiles.of("demo")))); }
 
     @GetMapping("/health")
     @RequirePermission({"MONITOR_VIEW","DATA_VIEW"})

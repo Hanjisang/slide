@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @RestController
+@org.springframework.context.annotation.Profile("demo")
 @RequestMapping("/api/mock-report")
 public class MockReportController {
     private final AtomicBoolean failMode = new AtomicBoolean(false);

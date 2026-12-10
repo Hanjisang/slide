@@ -4,10 +4,10 @@ services:
   mysql:
     image: mysql:8.4
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123456}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set the database root password}
       MYSQL_DATABASE: medical_report
       MYSQL_USER: medical
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-medical123}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set the database app password}
       TZ: Asia/Shanghai
     command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
     ports:
@@ -16,7 +16,7 @@ services:
       - mysql_data:/var/lib/mysql
       - ./deploy/mysql/00-init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-root123456}"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD:?Set the database root password}"]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -91,8 +91,10 @@ services:
     environment:
       DB_URL: jdbc:mysql://mysql:3306/medical_report?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
       DB_USERNAME: medical
-      DB_PASSWORD: ${MYSQL_PASSWORD:-medical123}
-      APP_SECRET: ${APP_SECRET:-medical-report-demo-secret-change-me}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?Set the database app password}
+      APP_SECRET: ${APP_SECRET:?Set APP_SECRET through your deployment secret store}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      REPORT_RECEIVER_URL: ${REPORT_RECEIVER_URL:-}
       SLIDE_WORKER_URL: http://slide-worker:8000
       SLIDE_CACHE_DIR: /data/slides
       SLIDE_INGRESS_DIR: /data/slide-ingress
@@ -100,9 +102,7 @@ services:
       STORAGE_ARCHIVE_ROOT: /data/storage-archive
       STORAGE_BACKUP_ROOT: /data/storage-backup
       STORAGE_REQUIRE_MOUNT: "true"
-      INSTITUTION_CODE: ${INSTITUTION_CODE:-DEMO}
-      MOCK_SOURCE_JDBC_URL: jdbc:mysql://mysql:3306/mock_hospital?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
-      MOCK_REPORT_URL: http://backend:8080/api/mock-report/receive
+      INSTITUTION_CODE: ${INSTITUTION_CODE:?Set a stable institution code}
       REPORT_DIR: /data/reports
       TZ: Asia/Shanghai
     ports:
