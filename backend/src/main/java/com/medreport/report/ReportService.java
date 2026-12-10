@@ -97,8 +97,18 @@ public class ReportService {
         String endpoint = configuredEndpoint == null || configuredEndpoint.isBlank()
                 ? ("HTTP".equalsIgnoreCase(senderType) ? defaultEndpoint : null)
                 : configuredEndpoint;
-        jdbc.update("UPDATE report_batch SET status='REPORTING',next_retry_time=NULL WHERE id=?", batchId);
-        SendResult result = sender.send(new ReportPackage(batchId, Path.of(String.valueOf(batch.get("file_path"))), endpoint, senderType));
+        Object rawPath = batch.get("file_path");
+        if (!(rawPath instanceof String filePath) || !java.nio.file.Files.isRegularFile(Path.of(filePath))) {
+            throw new BizException("上报文件不存在");
+        }
+        int claimed = jdbc.update("""
+                UPDATE report_batch SET status='REPORTING',next_retry_time=NULL
+                WHERE id=? AND status=? AND retry_count=?
+                """, batchId, status, batch.get("retry_count"));
+        if (claimed == 0) throw new BizException("批次已由其他执行器领取");
+        // An interrupted send can have reached the receiver. REPORTING is never
+        // retried automatically because the receiver may not support idempotency.
+        SendResult result = sender.send(new ReportPackage(batchId, Path.of(filePath), endpoint, senderType));
         if (result.success()) {
             jdbc.update("UPDATE report_batch SET status='SUCCESS',success_count=total_count,failed_count=0,reported_at=NOW(),last_error=NULL WHERE id=?", batchId);
             jdbc.update("UPDATE report_record SET status='SUCCESS',error_message=NULL WHERE batch_id=?", batchId);
@@ -110,6 +120,13 @@ public class ReportService {
             jdbc.update("UPDATE report_record SET status='FAILED',error_message=? WHERE batch_id=?", result.message(), batchId);
             alerts.emit("REPORT_FAILED",retries>=4?"CRITICAL":"WARNING","REPORT",batchId,
                     "上报失败（第 "+retries+" 次）: "+result.message());
+        }
+        if (batch.get("report_job_id") != null) {
+            jdbc.update("""
+                    UPDATE report_job j JOIN report_batch b ON b.id=j.batch_id
+                    SET j.status=b.status,j.finished_at=NOW(),j.result_message=?
+                    WHERE b.id=? AND b.status IN ('SUCCESS','FAILED') AND j.send_authorized=1
+                    """, result.message(), batchId);
         }
         audit.log(manual ? "ADMIN" : "SYSTEM", manual ? "人工重新上报" : "自动上报", "数据上报", batchId, result.success() ? "SUCCESS" : "FAILED", result.message());
         return result;

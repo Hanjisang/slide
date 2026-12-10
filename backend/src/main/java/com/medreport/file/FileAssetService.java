@@ -141,6 +141,19 @@ public class FileAssetService implements ApplicationRunner {
         try{
             long size=Files.size(path);String md5=md5(path);
             try(InputStream input=Files.newInputStream(path)){storage.upload(target,objectKey,input,size,"application/octet-stream");}
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override public void afterCompletion(int status) {
+                                if (status != STATUS_ROLLED_BACK) return;
+                                try { storage.delete(target, objectKey); }
+                                catch (Exception ex) {
+                                    org.slf4j.LoggerFactory.getLogger(FileAssetService.class)
+                                            .warn("Could not clean rolled-back report object {}", objectKey, ex);
+                                }
+                            }
+                        });
+            }
             return registerExisting("REPORT",businessType,businessId,fileName,fileName,target.id(),objectKey,size,md5,username);
         }catch(Exception ex){throw ex instanceof BizException biz?biz:new BizException("上报文件登记失败: "+ex.getMessage());}
     }

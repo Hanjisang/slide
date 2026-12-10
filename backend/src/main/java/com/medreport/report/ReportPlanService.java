@@ -35,8 +35,7 @@ public class ReportPlanService {
     public long save(Long id,Map<String,Object> body,boolean canSend){
         String name=text(body,"name");
         Object specId=body.get("specId");
-        String mode = String.valueOf(body.getOrDefault("executionMode",
-                id == null && specId != null ? "GENERATE_ONLY" : id == null ? "GENERATE_AND_SEND" : find(id).get("execution_mode")));
+        String mode = String.valueOf(body.get("executionMode"));
         if (!List.of("GENERATE_ONLY","GENERATE_AND_SEND").contains(mode)) throw new BizException("执行模式无效");
         boolean generateOnly = "GENERATE_ONLY".equals(mode);
         if (!generateOnly && !canSend) throw new BizException(403, "配置自动发送需要上报发送权限");
@@ -62,12 +61,12 @@ public class ReportPlanService {
         boolean enabled=bool(body.getOrDefault("enabled",true));
         LocalDateTime next=enabled?next(frequency,cron,executionTime,LocalDateTime.now(),scheduleDay):null;
         if(id==null){
-            jdbc.update("INSERT INTO report_plan(name,template_id,spec_id,frequency_type,cron_expression,execution_time,priority,max_retry,retry_policy,execution_timeout_minutes,concurrency_policy,enabled,next_run_time,execution_mode,period_type,schedule_day) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    name,templateId,specId,frequency,cron,executionTime,priority(body),body.getOrDefault("maxRetry",4),body.getOrDefault("retryPolicy","FIXED"),body.getOrDefault("executionTimeoutMinutes",60),body.getOrDefault("concurrencyPolicy","QUEUE"),enabled,next,mode,period,scheduleDay);
+            jdbc.update("INSERT INTO report_plan(name,template_id,spec_id,frequency_type,cron_expression,execution_time,priority,max_retry,retry_policy,execution_timeout_minutes,concurrency_policy,enabled,next_run_time,execution_mode,period_type,schedule_day,send_authorized) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    name,templateId,specId,frequency,cron,executionTime,priority(body),body.getOrDefault("maxRetry",4),body.getOrDefault("retryPolicy","FIXED"),body.getOrDefault("executionTimeoutMinutes",60),body.getOrDefault("concurrencyPolicy","QUEUE"),enabled,next,mode,period,scheduleDay,!generateOnly);
             return jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
         }
-        if(jdbc.update("UPDATE report_plan SET name=?,template_id=?,spec_id=?,frequency_type=?,cron_expression=?,execution_time=?,priority=?,max_retry=?,retry_policy=?,execution_timeout_minutes=?,concurrency_policy=?,enabled=?,next_run_time=?,execution_mode=?,period_type=?,schedule_day=? WHERE id=?",
-                name,templateId,specId,frequency,cron,executionTime,priority(body),body.getOrDefault("maxRetry",4),body.getOrDefault("retryPolicy","FIXED"),body.getOrDefault("executionTimeoutMinutes",60),body.getOrDefault("concurrencyPolicy","QUEUE"),enabled,next,mode,period,scheduleDay,id)==0)throw new BizException("上报计划不存在");
+        if(jdbc.update("UPDATE report_plan SET name=?,template_id=?,spec_id=?,frequency_type=?,cron_expression=?,execution_time=?,priority=?,max_retry=?,retry_policy=?,execution_timeout_minutes=?,concurrency_policy=?,enabled=?,next_run_time=?,execution_mode=?,period_type=?,schedule_day=?,send_authorized=? WHERE id=?",
+                name,templateId,specId,frequency,cron,executionTime,priority(body),body.getOrDefault("maxRetry",4),body.getOrDefault("retryPolicy","FIXED"),body.getOrDefault("executionTimeoutMinutes",60),body.getOrDefault("concurrencyPolicy","QUEUE"),enabled,next,mode,period,scheduleDay,!generateOnly,id)==0)throw new BizException("上报计划不存在");
         return id;
     }
 
@@ -76,13 +75,13 @@ public class ReportPlanService {
     public long runNow(long id, boolean canSend){
         Map<String,Object> plan=find(id);
         if ("GENERATE_ONLY".equals(plan.get("execution_mode"))) return enqueue(plan, LocalDateTime.now());
-        if (!canSend) throw new BizException(403, "执行发送计划需要上报发送权限");
+        if (!canSend || !bool(plan.get("send_authorized"))) throw new BizException(403, "执行发送计划需要上报发送权限");
         return execute(plan);
     }
 
     @Scheduled(fixedDelay=30000,initialDelay=30000)
     public void runDue(){
-        for(Map<String,Object> plan:jdbc.queryForList("SELECT * FROM report_plan WHERE enabled=1 AND next_run_time IS NOT NULL AND next_run_time<=NOW() ORDER BY id")){
+        for(Map<String,Object> plan:jdbc.queryForList("SELECT * FROM report_plan WHERE enabled=1 AND (execution_mode='GENERATE_ONLY' OR send_authorized=1) AND next_run_time IS NOT NULL AND next_run_time<=NOW() ORDER BY id")){
             try {
                 if ("GENERATE_ONLY".equals(plan.get("execution_mode"))) {
                     Object runTime = plan.get("next_run_time");

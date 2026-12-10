@@ -1,15 +1,14 @@
 package com.medreport.config;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
-import org.springframework.core.annotation.Order;
+import jakarta.annotation.PostConstruct;
+import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 @Component
-@Order(-200)
-class InstitutionDatabaseBinding implements ApplicationRunner {
+@DependsOnDatabaseInitialization
+class InstitutionDatabaseBinding {
     private final JdbcTemplate jdbc;
     private final String institutionCode;
 
@@ -18,8 +17,8 @@ class InstitutionDatabaseBinding implements ApplicationRunner {
         this.institutionCode = institutionCode;
     }
 
-    @Override
-    public void run(ApplicationArguments args) {
+    @PostConstruct
+    void verifyDatabase() {
         if (!institutionCode.matches("[A-Z0-9][A-Z0-9_-]{0,63}")) {
             throw new IllegalStateException("Set INSTITUTION_CODE to a stable uppercase institution code");
         }

@@ -190,31 +190,56 @@ public class ReportGatewayService {
         return Map.of("encoding",encoding,"fileStem",stem,"isolated",true,
                 "fileStructure", Objects.toString(spec.get("file_structure"), "ENVELOPE"));
     }
-    public ReportModels.SendResult send(long jobId){Map<String,Object> j=job(jobId); if(generateOnly(j)) throw new BizException("仅生成任务不能发送"); if(!"READY".equals(j.get("status"))) throw new BizException("任务未准备好"); long batch=((Number)j.get("batch_id")).longValue(); Map<String,Object> b=legacy.find(batch); if(!"PASSED".equals(String.valueOf(b.get("precheck_status")))) throw new BizException("当前批次预审核未通过，禁止上报"); ReportModels.SendResult r=legacy.send(batch,true); jdbc.update("UPDATE report_job SET status=?,finished_at=IF(?='SUCCESS',NOW(),finished_at),result_message=? WHERE id=?",r.success()?"SUCCESS":"FAILED",r.success()?"SUCCESS":"FAILED",r.message(),jobId); return r;}
+    public ReportModels.SendResult send(long jobId) {
+        var task = job(jobId);
+        if (generateOnly(task)) throw new BizException("仅生成任务不能发送");
+        if (!(task.get("batch_id") instanceof Number batchId) || !Set.of("READY","FAILED").contains(task.get("status"))) {
+            throw new BizException("任务未准备好");
+        }
+        return legacy.send(batchId.longValue(), true);
+    }
     @Scheduled(fixedDelay=30000,initialDelay=15000)
     public void runQueue() {
+        jdbc.update("""
+                UPDATE report_job j JOIN report_batch b ON b.id=j.batch_id
+                SET j.status=b.status,j.result_message=b.last_error,j.finished_at=NOW()
+                WHERE j.execution_mode='GENERATE_AND_SEND' AND j.send_authorized=1
+                  AND j.status IN ('READY','FAILED') AND j.status<>b.status AND b.status IN ('SUCCESS','FAILED')
+                """);
         var rows = jdbc.queryForList("""
                 SELECT * FROM report_job WHERE scheduled_at<=NOW()
-                  AND (status='WAITING' OR (status='READY' AND execution_mode='GENERATE_ONLY' AND batch_id IS NULL))
+                  AND (status='WAITING' OR (status='READY' AND batch_id IS NULL AND (execution_mode='GENERATE_ONLY' OR send_authorized=1)))
                 ORDER BY priority DESC,scheduled_at ASC,id ASC LIMIT 10
                 """);
         for (var row : rows) {
             long id = ((Number) row.get("id")).longValue();
             try {
-                Boolean generated = transactions.execute(status -> {
+                transactions.execute(status -> {
                     var current = one("SELECT * FROM report_job WHERE id=? FOR UPDATE", id, "上报任务不存在");
                     if ("WAITING".equals(current.get("status"))) precheck(id, "SYSTEM");
-                    else if (!generateOnly(current) || !"READY".equals(current.get("status")) || current.get("batch_id") != null) return false;
+                    else if (!"READY".equals(current.get("status")) || current.get("batch_id") != null) return false;
                     if (!"READY".equals(job(id).get("status"))) return false;
                     generate(id);
                     return true;
                 });
-                if (Boolean.TRUE.equals(generated) && !generateOnly(row) && bool(row.get("send_authorized"))) send(id);
             } catch (Exception ex) {
                 jdbc.update("""
                         UPDATE report_job SET status='FAILED',error_message=?,finished_at=NOW()
                         WHERE id=? AND batch_id IS NULL AND status IN ('WAITING','READY')
                         """, ex instanceof BizException ? ex.getMessage() : "任务执行失败，请检查任务配置与日志", id);
+            }
+        }
+        var outstanding = jdbc.queryForList("""
+                SELECT b.id FROM report_job j JOIN report_batch b ON b.id=j.batch_id
+                WHERE j.execution_mode='GENERATE_AND_SEND' AND j.send_authorized=1
+                  AND j.status='READY' AND b.status='READY' AND b.sender_type<>'NONE'
+                ORDER BY j.priority DESC,j.id LIMIT 10
+                """);
+        for (var batch : outstanding) {
+            try {
+                legacy.send(((Number) batch.get("id")).longValue(), false);
+            } catch (Exception ex) {
+                org.slf4j.LoggerFactory.getLogger(ReportGatewayService.class).warn("Could not send pending batch {}", batch.get("id"), ex);
             }
         }
     }

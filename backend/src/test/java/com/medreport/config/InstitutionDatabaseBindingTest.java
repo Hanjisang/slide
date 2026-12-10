@@ -15,14 +15,14 @@ class InstitutionDatabaseBindingTest {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         when(jdbc.queryForObject("SELECT institution_code FROM deployment_identity WHERE id=1", String.class))
                 .thenReturn("HOSPITAL_A");
-        assertDoesNotThrow(() -> new InstitutionDatabaseBinding(jdbc, "HOSPITAL_A").run(null));
-        assertThrows(IllegalStateException.class, () -> new InstitutionDatabaseBinding(jdbc, "HOSPITAL_B").run(null));
+        assertDoesNotThrow(() -> new InstitutionDatabaseBinding(jdbc, "HOSPITAL_A").verifyDatabase());
+        assertThrows(IllegalStateException.class, () -> new InstitutionDatabaseBinding(jdbc, "HOSPITAL_B").verifyDatabase());
     }
 
     @Test
     void invalidScopeCannotClaimDatabase() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        assertThrows(IllegalStateException.class, () -> new InstitutionDatabaseBinding(jdbc, "").run(null));
+        assertThrows(IllegalStateException.class, () -> new InstitutionDatabaseBinding(jdbc, "").verifyDatabase());
         verifyNoInteractions(jdbc);
     }
 }
