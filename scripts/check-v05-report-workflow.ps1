@@ -1,9 +1,14 @@
-param([Parameter(Mandatory)][string]$Token)
+param(
+    [Parameter(Mandatory)][string]$Token,
+    [string]$BaseUrl = 'http://127.0.0.1:28085',
+    [string]$Project = 'slide-v05-check',
+    [string]$OverridePath = 'deploy/docker-compose.v05-check.yml'
+)
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-$compose = @('-p', 'slide-v05-check', '-f', (Join-Path $repo 'docker-compose.yml'), '-f', (Join-Path $repo 'deploy/docker-compose.v05-check.yml'))
-$base = 'http://127.0.0.1:28085/api'
+$compose = @('-p', $Project, '-f', (Join-Path $repo 'docker-compose.yml'), '-f', (Join-Path $repo $OverridePath))
+$base = $BaseUrl.TrimEnd('/') + '/api'
 function Api($method, $path, $body) {
     $params = @{ Uri = "$base$path"; Method = $method; TimeoutSec = 15 }
     if ($script:headers) { $params.Headers = $script:headers }

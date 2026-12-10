@@ -48,7 +48,22 @@ public class ReportGatewayService {
         jdbc.update("UPDATE report_spec SET spec_code=?,spec_name=?,authority_name=?,region_code=?,business_type=?,version=?,effective_from=?,effective_to=?,file_format=?,encoding=?,compression_type=?,file_structure=?,file_naming_rule=?,transport_mode=?,default_frequency=?,demo=?,enabled=? WHERE id=?",code,name,b.get("authorityName"),b.get("regionCode"),b.getOrDefault("businessType","PATHOLOGY"),version,b.get("effectiveFrom"),b.get("effectiveTo"),b.getOrDefault("fileFormat","JSON"),b.getOrDefault("encoding","UTF-8"),compression,structure,b.get("fileNamingRule"),b.getOrDefault("transportMode","HTTP"),b.get("defaultFrequency"),demo,bool(b.getOrDefault("enabled",true))?1:0,id); return id;
     }
     public List<Map<String,Object>> fields(long specId){return jdbc.queryForList("SELECT * FROM report_spec_field WHERE spec_id=? ORDER BY sort_order,id",specId);}
-    public long saveField(long specId, Map<String,Object> b){jdbc.update("INSERT INTO report_spec_field(spec_id,dataset_code,field_code,field_name,source_expression,data_type,required,max_length,dictionary_type,format_pattern,transform_type,default_value,sort_order,enabled) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",specId,b.getOrDefault("datasetCode","PATIENT"),req(b,"fieldCode"),req(b,"fieldName"),b.get("sourceExpression"),b.getOrDefault("dataType","STRING"),bool(b.getOrDefault("required",false))?1:0,b.get("maxLength"),b.get("dictionaryType"),b.get("formatPattern"),b.get("transformType"),b.get("defaultValue"),b.getOrDefault("sortOrder",0),bool(b.getOrDefault("enabled",true))?1:0); return jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class);}
+    @Transactional
+    public void updateField(long specId, long fieldId, Map<String, Object> body) {
+        if (jdbc.update("""
+                UPDATE report_spec_field SET field_code=?,field_name=?,source_expression=?,data_type=?,
+                    required=?,dictionary_type=?,format_pattern=?,default_value=?,sort_order=?,enabled=?
+                WHERE spec_id=? AND id=?
+                """, req(body,"fieldCode"),req(body,"fieldName"),body.get("sourceExpression"),
+                body.getOrDefault("dataType","STRING"),bool(body.get("required")),body.get("dictionaryType"),
+                body.get("formatPattern"),body.get("defaultValue"),body.getOrDefault("sortOrder",0),
+                bool(body.getOrDefault("enabled",true)),specId,fieldId) == 0) {
+            throw new BizException("字段不存在或不属于指定规范");
+        }
+    }
+
+    @Transactional
+    public long saveField(long specId, Map<String,Object> b){spec(specId);jdbc.update("INSERT INTO report_spec_field(spec_id,dataset_code,field_code,field_name,source_expression,data_type,required,max_length,dictionary_type,format_pattern,transform_type,default_value,sort_order,enabled) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",specId,b.getOrDefault("datasetCode","PATIENT"),req(b,"fieldCode"),req(b,"fieldName"),b.get("sourceExpression"),b.getOrDefault("dataType","STRING"),bool(b.getOrDefault("required",false))?1:0,b.get("maxLength"),b.get("dictionaryType"),b.get("formatPattern"),b.get("transformType"),b.get("defaultValue"),b.getOrDefault("sortOrder",0),bool(b.getOrDefault("enabled",true))?1:0); return jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class);}
 
     @Transactional public long createJob(Map<String,Object> b, String trigger, boolean canSend){
         String mode = Objects.toString(b.get("executionMode"), "");

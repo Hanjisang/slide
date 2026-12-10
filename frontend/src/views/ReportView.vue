@@ -36,14 +36,25 @@ const fieldDialog = ref(false)
 const selectedSpec = ref<any>()
 const specFields = ref<any[]>([])
 const fieldSaving = ref(false)
+const editingFieldId = ref<number>()
 const editingSpecId = ref<number>()
-const fieldForm = reactive({ fieldCode: '', fieldName: '', sourceExpression: '', dataType: 'STRING', required: false, dictionaryType: '', formatPattern: '', defaultValue: '', sortOrder: 0 })
+const fieldForm = reactive({ enabled: true, fieldCode: '', fieldName: '', sourceExpression: '', dataType: 'STRING', required: false, dictionaryType: '', formatPattern: '', defaultValue: '', sortOrder: 0 })
 async function openFields(row: any) {
   const fields: any = await api.get('/report-specs/' + row.id + '/fields')
   selectedSpec.value = row
   specFields.value = fields
-  Object.assign(fieldForm, { fieldCode: '', fieldName: '', sourceExpression: '', dataType: 'STRING', required: false, dictionaryType: '', formatPattern: '', defaultValue: '', sortOrder: 0 })
+  editingFieldId.value = undefined
+  Object.assign(fieldForm, { enabled: true, fieldCode: '', fieldName: '', sourceExpression: '', dataType: 'STRING', required: false, dictionaryType: '', formatPattern: '', defaultValue: '', sortOrder: 0 })
   fieldDialog.value = true
+}
+function editField(row: any) {
+  editingFieldId.value = row.id
+  Object.assign(fieldForm, {
+    fieldCode: row.field_code, fieldName: row.field_name, sourceExpression: row.source_expression || '',
+    dataType: row.data_type, required: !!row.required, dictionaryType: row.dictionary_type || '',
+    formatPattern: row.format_pattern || '', defaultValue: row.default_value ?? '', sortOrder: Number(row.sort_order),
+    enabled: !!row.enabled
+  })
 }
 async function addField() {
   if (!fieldForm.fieldName.trim() || !fieldForm.fieldCode.trim() || !fieldForm.sourceExpression.trim()) {
@@ -53,10 +64,12 @@ async function addField() {
   const url = '/report-specs/' + selectedSpec.value.id + '/fields'
   fieldSaving.value = true
   try {
-    await api.post(url, { ...fieldForm, datasetCode: selectedSpec.value.business_type, defaultValue: fieldForm.defaultValue || null })
+    await api.post(url + (editingFieldId.value ? '/' + editingFieldId.value : ''), { ...fieldForm, datasetCode: selectedSpec.value.business_type, defaultValue: fieldForm.defaultValue || null })
     specFields.value = await api.get(url)
     fieldForm.fieldCode = ''; fieldForm.fieldName = ''; fieldForm.sourceExpression = ''
-    ElMessage.success('字段已添加')
+    ElMessage.success(editingFieldId.value ? '字段已更新' : '字段已添加')
+    editingFieldId.value = undefined
+    fieldForm.enabled = true
   } finally { fieldSaving.value = false }
 }
 const planDialog = ref(false)
@@ -160,6 +173,7 @@ onMounted(load)
       <el-table :data="specFields">
         <el-table-column prop="field_name" label="字段名称"/><el-table-column prop="field_code" label="输出字段"/>
         <el-table-column prop="source_expression" label="源字段"/><el-table-column prop="data_type" label="类型"/>
+        <el-table-column label="操作" width="85"><template #default="{row}"><el-button type="primary" link @click="editField(row)">编辑</el-button></template></el-table-column>
       </el-table>
       <el-form :model="fieldForm" label-width="100px" style="margin-top:16px" @submit.prevent="addField">
         <el-form-item label="字段名称" required><el-input v-model="fieldForm.fieldName"/></el-form-item>
@@ -171,7 +185,9 @@ onMounted(load)
         <el-form-item label="默认值"><el-input v-model="fieldForm.defaultValue"/></el-form-item>
         <el-form-item label="顺序"><el-input-number v-model="fieldForm.sortOrder" :min="0"/></el-form-item>
         <el-form-item label="必填"><el-switch v-model="fieldForm.required"/></el-form-item>
-        <el-button type="primary" native-type="submit" :loading="fieldSaving">添加字段</el-button>
+        <el-form-item label="启用字段"><el-switch v-model="fieldForm.enabled"/></el-form-item>
+        <el-button v-if="editingFieldId" @click="openFields(selectedSpec)">取消编辑</el-button>
+        <el-button type="primary" native-type="submit" :loading="fieldSaving">{{ editingFieldId ? '保存字段' : '添加字段' }}</el-button>
       </el-form>
       <template #footer><el-button @click="fieldDialog=false">关闭</el-button></template>
     </el-dialog>
