@@ -32,7 +32,7 @@ public class CredentialChecks implements ApplicationRunner {
         if (args.containsOption("migrate-storage-target") || args.containsOption("relocate-file-target")) return;
         for (var row : jdbc.queryForList("SELECT id,password_encrypted,credential_status FROM data_source_config")) {
             if (!"READY".equals(sourceStatus(row))) persist("data_source_config", row, "RECONFIGURE_REQUIRED");
-            else if (!"RECONFIGURE_REQUIRED".equals(row.get("credential_status"))) persist("data_source_config", row, "READY");
+            else if ("UNVERIFIED".equals(row.get("credential_status"))) persist("data_source_config", row, "READY");
         }
         for (var row : jdbc.queryForList("""
                 SELECT id,auth_type,password_encrypted,token_encrypted FROM report_endpoint
@@ -89,7 +89,7 @@ public class CredentialChecks implements ApplicationRunner {
         var result = new ArrayList<Map<String,Object>>();
         result.addAll(jdbc.queryForList("""
                 SELECT 'DATA_SOURCE' AS config_type,id,name,credential_status
-                FROM data_source_config WHERE credential_status IN ('RECONFIGURE_REQUIRED','UNVERIFIED')
+                FROM data_source_config WHERE credential_status IN ('RECONFIGURE_REQUIRED','UNVERIFIED','PENDING_TEST')
                 """));
         result.addAll(jdbc.queryForList("""
                 SELECT 'REPORT_ENDPOINT' AS config_type,id,name,credential_status

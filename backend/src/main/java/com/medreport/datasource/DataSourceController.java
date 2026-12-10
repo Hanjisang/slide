@@ -43,8 +43,8 @@ public class DataSourceController {
     public ApiResponse<Map<String, Object>> create(@RequestBody Map<String, Object> body, HttpServletRequest request) {
         require(body, "name", "code", "connectorType", "systemType");
         jdbc.update("""
-                INSERT INTO data_source_config(name,code,connector_type,system_type,database_type,host,port,database_name,username,password_encrypted,jdbc_url,api_url,file_path,enabled)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                INSERT INTO data_source_config(name,code,connector_type,system_type,database_type,host,port,database_name,username,password_encrypted,jdbc_url,api_url,file_path,enabled,credential_status)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'PENDING_TEST')
                 """, body.get("name"), body.get("code"), body.get("connectorType"), body.get("systemType"), body.get("databaseType"),
                 body.get("host"), body.get("port"), body.get("databaseName"), body.get("username"), cipher.encrypt(string(body.get("password"))),
                 body.get("jdbcUrl"), body.get("apiUrl"), body.get("filePath"), bool(body.getOrDefault("enabled", true)));
@@ -59,10 +59,10 @@ public class DataSourceController {
         require(body, "name", "code", "connectorType", "systemType");
         String password = string(body.get("password"));
         var current = find(id);
-        String status = password != null && !password.isBlank() ? "UNVERIFIED" : credentialChecks.sourceStatus(current);
+        String status = password != null && !password.isBlank() ? "PENDING_TEST" : credentialChecks.sourceStatus(current);
         if ("READY".equals(status) && (!java.util.Objects.equals(body.get("jdbcUrl"), current.get("jdbc_url"))
                 || !java.util.Objects.equals(body.get("username"), current.get("username"))
-                || !"READY".equals(current.get("credential_status")))) status = "UNVERIFIED";
+                || !"READY".equals(current.get("credential_status")))) status = "PENDING_TEST";
         jdbc.update("""
                 UPDATE data_source_config SET name=?,code=?,connector_type=?,system_type=?,database_type=?,host=?,port=?,database_name=?,username=?,
                 password_encrypted=CASE WHEN ? IS NULL OR ?='' THEN password_encrypted ELSE ? END,jdbc_url=?,api_url=?,file_path=?,enabled=?,credential_status=? WHERE id=?

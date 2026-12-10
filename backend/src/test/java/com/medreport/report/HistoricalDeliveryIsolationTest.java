@@ -24,7 +24,6 @@ class HistoricalDeliveryIsolationTest {
             when(jdbc.queryForList(eq("SELECT * FROM report_batch WHERE id=?"), eq(7L)))
                     .thenReturn(List.of(Map.of("status", status, "sender_type", "HTTP_RESUMABLE")));
             for (String origin : List.of("DEMO", "UNCONFIRMED")) {
-                when(jdbc.queryForObject(contains("AS origin"),eq(String.class),eq(7L))).thenReturn(origin);
                 when(jdbc.queryForObject(contains("CASE WHEN"),eq(String.class),eq(7L))).thenReturn(origin);
                 assertThrows(BizException.class, () -> service.send(7, "SYSTEM"));
             }
