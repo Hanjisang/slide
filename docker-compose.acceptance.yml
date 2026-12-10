@@ -1,26 +1,31 @@
 services:
   mysql:
     ports: !reset []
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=TCP -h 127.0.0.1 -u \"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -e 'SELECT 1'"]
   slide-worker:
-    image: slide-at-worker:571b277
+    image: ${AT_WORKER_IMAGE:?Specify the Slide Worker image under test}
     ports: !reset []
   go-parser:
-    image: slide-at-parser:571b277
+    image: ${AT_PARSER_IMAGE:?Specify the Go Parser image under test}
   backend:
-    image: ${AT_BACKEND_IMAGE:-slide-at-backend:571b277}
+    image: ${AT_BACKEND_IMAGE:?Specify the Backend image under test}
     depends_on: !override
       mysql:
         condition: service_healthy
     mem_limit: 1g
     environment:
-      JAVA_TOOL_OPTIONS: "-Xmx512m"
+      JAVA_TOOL_OPTIONS: "-Xmx512m -Djava.io.tmpdir=/data/acceptance-tmp"
+    volumes:
+      - acceptance_tmp:/data/acceptance-tmp
     ports: !override
       - "127.0.0.1:28885:8080"
   frontend:
-    image: slide-at-frontend:571b277
+    image: ${AT_FRONTEND_IMAGE:?Specify the Frontend image under test}
   nginx:
     ports: !override
       - "127.0.0.1:28888:80"
 volumes:
+  acceptance_tmp:
   slide_cache:
     name: ${AT_SLIDE_CACHE_VOLUME:?Use an isolated acceptance cache volume}

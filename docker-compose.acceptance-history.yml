@@ -1,6 +1,8 @@
 services:
   mysql:
     ports: !reset []
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=TCP -h 127.0.0.1 -u \"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -e 'SELECT 1'"]
   minio:
     ports: !reset []
   slide-worker:

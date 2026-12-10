@@ -2,7 +2,9 @@ param(
     [Parameter(Mandatory)][string]$Token,
     [Parameter(Mandatory)][string]$Project,
     [string]$BaseUrl = 'http://127.0.0.1:28385',
-    [ValidateRange(12001,250000)][int]$Count = 12001
+    [ValidateRange(12001,250000)][int]$Count = 12001,
+    [ValidateSet('CSV','JSON','XML','ZIP')][string[]]$Formats = @('CSV','JSON','XML','ZIP'),
+    [string]$ExpectedBackendImageId
 )
 $ErrorActionPreference = 'Stop'
 if ($Project -notmatch '^slide-v05-review[0-9]+$' -or $BaseUrl -notmatch '^http://127\.0\.0\.1:[0-9]+$') { throw 'Use only an isolated local review environment' }
@@ -12,6 +14,7 @@ $backend = "$Project-backend-1"
 $imageId = docker inspect --format '{{.Image}}' $backend
 $memoryLimit = docker inspect --format '{{.HostConfig.Memory}}' $backend
 if ($LASTEXITCODE -ne 0 -or !$imageId) { throw 'Unable to identify the running Backend image' }
+if ($ExpectedBackendImageId -and $imageId -cne $ExpectedBackendImageId) { throw 'Unexpected Backend image' }
 function Api($method,$path,$body=$null) {
     $p=@{Uri="$base$path";Method=$method;Headers=$headers;TimeoutSec=45}
     if ($null -ne $body) { $p.Body=$body|ConvertTo-Json -Depth 6; $p.ContentType='application/json' }
@@ -28,7 +31,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Synthetic SQL fixture failed' }
 $other="SELECT COUNT(*) FROM patient WHERE created_at>=CURRENT_DATE-INTERVAL 1 DAY AND created_at<CURRENT_DATE AND source_system<>'$tag';"
 $otherCount=$other | docker exec -i "$Project-mysql-1" sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -N -u "$MYSQL_USER" "$MYSQL_DATABASE"'
 if ($LASTEXITCODE -ne 0 -or [long]$otherCount -ne 0) { throw 'Use an empty prior-day fixture period for this performance run' }
-foreach ($format in @('CSV','JSON','XML','ZIP')) {
+foreach ($format in $Formats) {
     $spec=Api POST /report-specs @{specCode="$tag-$format";specName="Synthetic $format";businessType='PATIENT';version='1.0';fileFormat=$format;demo=$false}
     $null=Api POST "/report-specs/$($spec.id)/fields" @{datasetCode='PATIENT';fieldCode='patientCode';fieldName='Code';sourceExpression='patient_no';sortOrder=2;required=$true}
     $null=Api POST "/report-specs/$($spec.id)/fields" @{datasetCode='PATIENT';fieldCode='age';fieldName='Age';sourceExpression='age';dataType='INTEGER';sortOrder=1;required=$true}
@@ -71,13 +74,16 @@ foreach ($format in @('CSV','JSON','XML','ZIP')) {
     }
     $memoryPeak=docker exec "$Project-backend-1" sh -c 'cat /sys/fs/cgroup/memory.peak 2>/dev/null || cat /sys/fs/cgroup/memory/memory.max_usage_in_bytes'
     if($LASTEXITCODE -ne 0){throw "Kernel memory peak unavailable"}
+    $jvmOptions=docker exec $backend printenv JAVA_TOOL_OPTIONS
+    if($LASTEXITCODE -ne 0 -or $jvmOptions -notmatch '(?:^|\s)-Xmx(\S+)'){throw 'Explicit JVM heap limit is required'}
+    $heapLimit=$Matches[1]
     $jobId=[long]$run.batchId
     $timing="SELECT TIMESTAMPDIFF(SECOND,created_at,started_at), TIMESTAMPDIFF(SECOND,started_at,finished_at) FROM report_job WHERE id=$jobId;"
     $timing=$timing | docker exec -i "$Project-mysql-1" sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -N -u "$MYSQL_USER" "$MYSQL_DATABASE"'
     if ($LASTEXITCODE -ne 0 -or $timing -notmatch '^\d+\s+\d+$') { throw "Job timing unavailable for $format" }
     $queueSeconds,$executionSeconds=$timing -split '\s+'
     [pscustomobject]@{Format=$format;Records=$items.Count;Bytes=$bytes.Length;Seconds=[math]::Round($watch.Elapsed.TotalSeconds,2);
-        QueueSeconds=[int]$queueSeconds;ExecutionSeconds=[int]$executionSeconds;ContainerLimitBytes=[long]$memoryLimit;BackendImageId=$imageId;
+        QueueSeconds=[int]$queueSeconds;ExecutionSeconds=[int]$executionSeconds;ContainerLimitBytes=[long]$memoryLimit;JvmHeapLimit=$heapLimit;BackendImageId=$imageId;
         HeapSampledMaxBytes=$heapMax;ContainerLifetimePeakBytes=[long]$memoryPeak;
         SHA256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))} | ConvertTo-Json -Compress
 }

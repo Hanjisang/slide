@@ -38,7 +38,17 @@ function VerifyRejection($path,$body) {
  if($put.StatusCode -ne 405){throw "PUT $path was not rejected"}
  $anonymous=Invoke-WebRequest "$base$path" -Method Post -ContentType application/json -Body $payload -SkipHttpErrorCheck
  if($anonymous.StatusCode -ne 401){throw "Anonymous POST $path was not rejected"}
+ $invalid=Invoke-WebRequest "$base$path" -Method Post -Headers $h -ContentType application/json -Body '{' -SkipHttpErrorCheck
+ if($invalid.StatusCode -ne 400 -or ($invalid.Content | ConvertFrom-Json).code -ne 400){throw "Malformed body on $path returned HTTP $($invalid.StatusCode)"}
  $covered.Add(@{Path=$path;Body=$body})
+}
+function VerifyAudit($id,$operation,$detail=$null) {
+ $audit=Api GET /system/operation-logs | Where-Object {
+   $_.business_id -eq [string]$id -and $_.operation -eq $operation -and $_.result -eq 'SUCCESS' -and $_.username -ne 'SYSTEM' -and
+   ($null -eq $detail -or $_.detail -eq $detail)
+ } | Select-Object -First 1
+ if(!$audit){throw "Expected operation log for $operation/$id"}
+ "Audit $operation business=$id actor=$($audit.username)"
 }
 function Update($path,$list,$id,$body,$property,$expected){
  $before=@(Api GET $list|Where-Object {$_.id -eq $id})[0] | ConvertTo-Json -Depth 8 -Compress
@@ -57,8 +67,12 @@ Update /governance/mapping-fields /governance/mapping-fields $field.id @{sortOrd
 Update /governance/validation-rules /governance/validation-rules $rule.id @{errorMessage='updated'} error_message updated
 Update /configuration/pathology-cases /configuration/pathology-cases $case.id @{specimenName='updated'} specimen_name updated
 Update /configuration/report-templates /configuration/report-templates $template.id @{format='XML'} format XML
+foreach($entry in @(@($dict.id,'dictionaries'),@($item.id,'dictionary-items'),@($map.id,'mapping-templates'),@($field.id,'mapping-fields'),@($rule.id,'validation-rules'))){ VerifyAudit $entry[0] '修改治理配置' $entry[1] }
+VerifyAudit $case.id '修改业务配置' 'pathology-cases'
+VerifyAudit $template.id '修改业务配置' 'report-templates'
 $srcBody.name="$tag-updated"
 Update /data-sources /data-sources $src.id $srcBody name "$tag-updated"
+VerifyAudit $src.id '修改数据源' $tag
 VerifyRejection "/data-sources/$($src.id)/status" @{enabled=$true}
 if(Api GET /data-sources | Where-Object {$_.id -eq $src.id -and $_.enabled}){throw 'Rejected request enabled the fixture source'}
 $null=Api POST "/data-sources/$($src.id)/status" @{enabled=$true}
@@ -70,6 +84,7 @@ $specBody.specName="$tag-updated"
 Update /report-specs /report-specs $spec.id $specBody spec_name "$tag-updated"
 $planBody.name="$tag-updated"
 Update /report-plans /report-plans $plan.id $planBody name "$tag-updated"
+VerifyAudit $plan.id '修改上报计划' "$tag-updated"
 Update /report-endpoints /report-endpoints $endpoint.id @{name="$tag-updated"} name "$tag-updated"
 $null=Api POST "/governance/dictionaries/$($dict.id)" @{} 400
 $null=Api POST "/configuration/pathology-cases/$($case.id)" @{} 400
@@ -82,6 +97,7 @@ $issue=@(Api GET /validation-errors|Where-Object {$_.business_id -eq $patient.id
 if (!$issue){throw 'Expected quality issue'}
 VerifyRejection "/validation-errors/$($issue.id)/value" @{value=36;note='Synthetic gate'}
 $null=Api POST "/validation-errors/$($issue.id)/value" @{value=36;note='Synthetic gate'}
+VerifyAudit $patient.id '修改异常数据' 'age'
 $checked=Api POST "/validation-errors/$($issue.id)/revalidate"
 if (!$checked.passed){throw 'Correction did not pass'}
 VerifyRejection "/medical-data/PATIENT/$($patient.id)" @{age=37}
@@ -119,8 +135,9 @@ $null=Api POST "/slides/$($fixture.id)/rename" @{displayName="$tag.svs"}
 $renamed=Api GET "/slides/$($fixture.id)"
 if ($renamed.display_name -ne "$tag.svs"){throw 'Slide rename failed'}
 'POST slide rename persisted'
+VerifyAudit $fixture.id '重命名切片' "$tag.svs"
 
 $viewer=Api POST /auth/login @{username=$tag;password=$loginPassword}
 $h=@{Authorization="Bearer $($viewer.token)"}
 foreach($test in $covered){$null=Api POST $test.Path $test.Body 403}
-"$($covered.Count) business writes rejected unauthenticated POST (401), Viewer POST (403), and PUT (405)"
+"$($covered.Count) business writes rejected malformed POST (400), unauthenticated POST (401), Viewer POST (403), and PUT (405)"

@@ -53,6 +53,8 @@ foreach ($base in $BaseUrls) {
     }
     $after = Request GET "$base/api/mock-report/mode" 200
     if (($before | ConvertTo-Json -Compress) -ne ($after | ConvertTo-Json -Compress)) { throw 'Rejected request changed mock mode' }
+    Request POST "$base/api/mock-report/mode" 400 '{'
+    if ((Request GET "$base/api/mock-report/mode" 200).fail -ne $before.fail) { throw 'Malformed request changed mock mode' }
     $opposite = -not $before.fail
     try {
         $null = Request POST "$base/api/mock-report/mode" 200 (@{fail=$opposite} | ConvertTo-Json -Compress)
@@ -72,6 +74,16 @@ $first = [byte[]]::new(1048576)
 $last = [byte[]](1..16)
 $other = [byte[]](16..1)
 $octets = 'application/octet-stream'
+$adminHeaders=$headers
+try {
+    $headers=@{}
+    Request POST "$url/chunks/0" 401 $first @{'X-Chunk-SHA256'=(Hash $first)} $octets
+    if($RestrictedToken){
+        $headers=@{Authorization="Bearer $RestrictedToken"}
+        Request POST "$url/chunks/0" 403 $first @{'X-Chunk-SHA256'=(Hash $first)} $octets
+    }
+} finally { $headers=$adminHeaders }
+if ((Request GET "$url/status" 200).uploadedBytes -ne 0) { throw 'Unauthorized POST changed chunk counters' }
 if (!$SkipPutProbes) {
     Request PUT "$url/chunks/0" 405 $first @{'X-Chunk-SHA256'=(Hash $first)} $octets
     if ((Request GET "$url/status" 200).uploadedBytes -ne 0) { throw 'Rejected chunk modified counters' }
