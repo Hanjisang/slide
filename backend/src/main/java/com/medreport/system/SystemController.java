@@ -3,9 +3,11 @@ package com.medreport.system;
 import com.medreport.auth.RequirePermission;
 import com.medreport.common.ApiResponse;
 import com.medreport.common.BizException;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.RestClient;
 
@@ -20,15 +22,17 @@ public class SystemController {
     private final SystemConfigMapper configMapper;
     private final SystemMetricsService metricsService;
     private final MonitoringSnapshotService snapshots;
+    private final AuditService audit;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
-    public SystemController(JdbcTemplate jdbc, RestClient.Builder builder, SystemConfigMapper configMapper, SystemMetricsService metricsService, MonitoringSnapshotService snapshots,
+    public SystemController(JdbcTemplate jdbc, RestClient.Builder builder, SystemConfigMapper configMapper, SystemMetricsService metricsService, MonitoringSnapshotService snapshots, AuditService audit,
                             @Value("${app.slide-worker-url}") String workerUrl) {
         this.jdbc = jdbc;
         this.worker = builder.baseUrl(workerUrl).build();
         this.configMapper = configMapper;
         this.metricsService = metricsService;
         this.snapshots = snapshots;
+        this.audit = audit;
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -85,12 +89,22 @@ public class SystemController {
 
     @PostMapping("/users/{id}")
     @RequirePermission("USER_MANAGE")
-    public ApiResponse<Void> updateUser(@PathVariable long id, @RequestBody Map<String, Object> body) {
-        String password = body.get("password") == null ? "" : String.valueOf(body.get("password")); requireRole(String.valueOf(body.get("role")));
+    @Transactional
+    public ApiResponse<Void> updateUser(@PathVariable long id, @RequestBody Map<String, Object> body, HttpServletRequest request) {
+        String password = Objects.toString(body.get("password"), "");
+        String role = Objects.toString(body.get("role"), "");
+        requireRole(role);
+        boolean enabled = bool(body.get("enabled"));
+        var previous = jdbc.queryForList("SELECT role,enabled FROM sys_user WHERE id=? FOR UPDATE", id);
+        if (previous.isEmpty()) throw new BizException("用户不存在");
         if (!password.isBlank()) {
             if (password.length() < 8) throw new BizException("密码至少 8 位");
-            jdbc.update("UPDATE sys_user SET display_name=?,role=?,enabled=?,password_hash=? WHERE id=?", body.get("displayName"), body.get("role"), bool(body.get("enabled")), passwordEncoder.encode(password), id);
-        } else jdbc.update("UPDATE sys_user SET display_name=?,role=?,enabled=? WHERE id=?", body.get("displayName"), body.get("role"), bool(body.get("enabled")), id);
+            jdbc.update("UPDATE sys_user SET display_name=?,role=?,enabled=?,password_hash=? WHERE id=?", body.get("displayName"), role, enabled, passwordEncoder.encode(password), id);
+        } else jdbc.update("UPDATE sys_user SET display_name=?,role=?,enabled=? WHERE id=?", body.get("displayName"), role, enabled, id);
+        var before = previous.getFirst();
+        audit.log(request, "修改系统用户", "系统管理", id, "SUCCESS",
+                "角色=" + before.get("role") + " -> " + role + ", enabled=" + bool(before.get("enabled")) + " -> " + enabled
+                        + ", 密码已重置=" + !password.isBlank());
         return ApiResponse.ok();
     }
 
@@ -100,8 +114,12 @@ public class SystemController {
 
     @PostMapping("/configs/{id}")
     @RequirePermission("SYSTEM_CONFIG")
-    public ApiResponse<Void> config(@PathVariable long id, @RequestBody Map<String, Object> body) {
-        jdbc.update("UPDATE system_config SET config_value=?,description=? WHERE id=?", body.get("configValue"), body.get("description"), id);
+    @Transactional
+    public ApiResponse<Void> config(@PathVariable long id, @RequestBody Map<String, Object> body, HttpServletRequest request) {
+        if (jdbc.update("UPDATE system_config SET config_value=?,description=? WHERE id=?", body.get("configValue"), body.get("description"), id) == 0) {
+            throw new BizException("系统配置不存在");
+        }
+        audit.log(request, "修改系统配置", "系统管理", id, "SUCCESS", "配置值及说明已保存");
         return ApiResponse.ok();
     }
 
@@ -121,10 +139,7 @@ public class SystemController {
     @RequirePermission("USER_MANAGE")
     public ApiResponse<List<Map<String,Object>>> roles(){
         List<Map<String,Object>> roles=jdbc.queryForList("SELECT * FROM sys_role ORDER BY id");
-        for(Map<String,Object> role:roles)role.put("permissions",jdbc.queryForList("""
-                SELECT p.permission_code FROM sys_permission p JOIN sys_role_permission rp ON rp.permission_id=p.id
-                WHERE rp.role_id=? ORDER BY p.permission_code
-                """,String.class,role.get("id")));
+        for(Map<String,Object> role:roles)role.put("permissions",rolePermissionCodes(role.get("id")));
         return ApiResponse.ok(roles);
     }
 
@@ -134,13 +149,33 @@ public class SystemController {
 
     @PostMapping("/roles/{id}/permissions")
     @RequirePermission("USER_MANAGE")
-    public ApiResponse<Void> rolePermissions(@PathVariable long id,@RequestBody Map<String,Object> body){
+    @Transactional
+    public ApiResponse<Void> rolePermissions(@PathVariable long id, @RequestBody Map<String,Object> body, HttpServletRequest request){
+        if (jdbc.queryForList("SELECT id FROM sys_role WHERE id=? FOR UPDATE", Long.class, id).isEmpty()) {
+            throw new BizException("角色不存在");
+        }
+        if (!(body.get("permissions") instanceof List<?> requested)) throw new BizException("权限列表无效");
+        var before = rolePermissionCodes(id);
         jdbc.update("DELETE FROM sys_role_permission WHERE role_id=?",id);
-        Object value=body.get("permissions");
-        if(value instanceof List<?> list)for(Object code:list)jdbc.update("""
+        for(Object code : new LinkedHashSet<>(requested)) jdbc.update("""
                 INSERT IGNORE INTO sys_role_permission(role_id,permission_id) SELECT ?,id FROM sys_permission WHERE permission_code=?
-                """,id,String.valueOf(code));
+                """,id,code);
+        var after = rolePermissionCodes(id);
+        var added = after.stream().filter(code -> !before.contains(code)).toList();
+        var removed = before.stream().filter(code -> !after.contains(code)).toList();
+        String summary = "新增=" + added + ", 移除=" + removed;
+        if (summary.length() > 500) {
+            summary = "新增权限数=" + added.size() + ", 移除权限数=" + removed.size() + ", 最终权限数=" + after.size();
+        }
+        audit.log(request, "修改角色权限", "系统管理", id, "SUCCESS", summary);
         return ApiResponse.ok();
+    }
+
+    private List<String> rolePermissionCodes(Object roleId) {
+        return jdbc.queryForList("""
+                SELECT p.permission_code FROM sys_permission p JOIN sys_role_permission rp ON rp.permission_id=p.id
+                WHERE rp.role_id=? ORDER BY p.permission_code
+                """, String.class, roleId);
     }
 
     private long count(String sql) { Number value = jdbc.queryForObject(sql, Number.class); return value == null ? 0 : value.longValue(); }

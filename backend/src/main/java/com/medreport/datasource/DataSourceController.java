@@ -7,6 +7,7 @@ import com.medreport.security.SecretCipher;
 import com.medreport.system.AuditService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.sql.Connection;
@@ -76,8 +77,13 @@ public class DataSourceController {
 
     @PostMapping("/{id}/status")
     @RequirePermission("DATA_EDIT")
-    public ApiResponse<Void> status(@PathVariable long id, @RequestBody Map<String, Object> body) {
-        jdbc.update("UPDATE data_source_config SET enabled=? WHERE id=?", bool(body.get("enabled")), id);
+    @Transactional
+    public ApiResponse<Void> status(@PathVariable long id, @RequestBody Map<String, Object> body, HttpServletRequest request) {
+        boolean enabled = bool(body.get("enabled"));
+        if (jdbc.update("UPDATE data_source_config SET enabled=? WHERE id=?", enabled, id) == 0) {
+            throw new BizException("数据源不存在");
+        }
+        audit.log(request, "修改数据源状态", "数据源管理", id, "SUCCESS", "enabled=" + enabled);
         return ApiResponse.ok();
     }
 

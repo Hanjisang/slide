@@ -8,6 +8,7 @@ import com.medreport.common.ApiResponse;
 import com.medreport.system.AuditService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import java.util.*;
 
@@ -15,11 +16,19 @@ import java.util.*;
 @RequestMapping("/api/report-specs")
 @RequirePermission("REPORT_GENERATE")
 public class ReportGatewayController {
-    private final ReportGatewayService gateway; private final JdbcTemplate jdbc;
-    public ReportGatewayController(ReportGatewayService gateway, JdbcTemplate jdbc){this.gateway=gateway;this.jdbc=jdbc;}
+    private final ReportGatewayService gateway;
+    private final AuditService audit;
+    public ReportGatewayController(ReportGatewayService gateway, AuditService audit){this.gateway=gateway;this.audit=audit;}
     @GetMapping public ApiResponse<List<Map<String,Object>>> list(){return ApiResponse.ok(gateway.specs());}
     @PostMapping public ApiResponse<Map<String,Object>> create(@RequestBody Map<String,Object> b){long id=gateway.saveSpec(b,null);return ApiResponse.ok(gateway.spec(id));}
-    @PostMapping("/{id}") public ApiResponse<Map<String,Object>> update(@PathVariable long id,@RequestBody Map<String,Object> b){gateway.saveSpec(b,id);return ApiResponse.ok(gateway.spec(id));}
+    @PostMapping("/{id}")
+    @Transactional
+    public ApiResponse<Map<String,Object>> update(@PathVariable long id, @RequestBody Map<String,Object> body, HttpServletRequest request) {
+        gateway.saveSpec(body, id);
+        Map<String,Object> saved = gateway.spec(id);
+        audit.log(request, "修改上报规范", "数据上报", id, "SUCCESS", "规范配置已保存, enabled=" + saved.get("enabled"));
+        return ApiResponse.ok(saved);
+    }
     @GetMapping("/{id}/fields") public ApiResponse<List<Map<String,Object>>> fields(@PathVariable long id){return ApiResponse.ok(gateway.fields(id));}
     @PostMapping("/{id}/fields/{fieldId}")
     public ApiResponse<Void> updateField(@PathVariable long id, @PathVariable long fieldId,

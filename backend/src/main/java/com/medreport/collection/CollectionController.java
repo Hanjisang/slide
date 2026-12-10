@@ -3,7 +3,10 @@ package com.medreport.collection;
 import com.medreport.auth.RequirePermission;
 import com.medreport.common.ApiResponse;
 import com.medreport.common.BizException;
+import com.medreport.system.AuditService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -14,10 +17,12 @@ import java.util.Map;
 public class CollectionController {
     private final JdbcTemplate jdbc;
     private final CollectionService collectionService;
+    private final AuditService audit;
 
-    public CollectionController(JdbcTemplate jdbc, CollectionService collectionService) {
+    public CollectionController(JdbcTemplate jdbc, CollectionService collectionService, AuditService audit) {
         this.jdbc = jdbc;
         this.collectionService = collectionService;
+        this.audit = audit;
     }
 
     @GetMapping("/collect-tasks")
@@ -41,12 +46,15 @@ public class CollectionController {
 
     @PostMapping("/collect-tasks/{id}")
     @RequirePermission("DATA_EDIT")
-    public ApiResponse<Void> update(@PathVariable long id, @RequestBody Map<String, Object> body) {
+    @Transactional
+    public ApiResponse<Void> update(@PathVariable long id, @RequestBody Map<String, Object> body, HttpServletRequest request) {
+        boolean enabled = bool(body.getOrDefault("enabled", true));
         int count = jdbc.update("""
                 UPDATE collect_task SET task_name=?,data_source_id=?,business_type=?,execution_expression=?,execution_content=?,incremental_field=?,enabled=? WHERE id=?
                 """, body.get("taskName"), body.get("dataSourceId"), body.get("businessType"), body.getOrDefault("executionExpression", "30s"),
-                body.get("executionContent"), body.getOrDefault("incrementalField", "update_time"), bool(body.getOrDefault("enabled", true)), id);
+                body.get("executionContent"), body.getOrDefault("incrementalField", "update_time"), enabled, id);
         if (count == 0) throw new BizException("采集任务不存在");
+        audit.log(request, "修改采集任务", "数据源管理", id, "SUCCESS", "任务配置已保存, enabled=" + enabled);
         return ApiResponse.ok();
     }
 

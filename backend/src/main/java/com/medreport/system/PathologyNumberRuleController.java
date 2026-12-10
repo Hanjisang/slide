@@ -3,7 +3,9 @@ package com.medreport.system;
 import com.medreport.auth.RequirePermission;
 import com.medreport.common.ApiResponse;
 import com.medreport.common.BizException;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -16,8 +18,9 @@ import java.util.*;
 public class PathologyNumberRuleController {
     private static final Set<String> FIELDS = Set.of("name", "business_type", "prefix", "year_format", "separator", "sequence_digits", "start_sequence", "enabled");
     private final JdbcTemplate jdbc;
+    private final AuditService audit;
 
-    public PathologyNumberRuleController(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    public PathologyNumberRuleController(JdbcTemplate jdbc, AuditService audit) { this.jdbc = jdbc; this.audit = audit; }
 
     @GetMapping
     public ApiResponse<List<Map<String, Object>>> list() {
@@ -34,12 +37,15 @@ public class PathologyNumberRuleController {
     }
 
     @PostMapping("/{id}")
-    public ApiResponse<Map<String, Object>> update(@PathVariable long id, @RequestBody Map<String, Object> body) {
+    @Transactional
+    public ApiResponse<Map<String, Object>> update(@PathVariable long id, @RequestBody Map<String, Object> body, HttpServletRequest request) {
         Map<String, Object> data = validate(body);
         int count = jdbc.update("UPDATE pathology_no_rule SET name=?,business_type=?,prefix=?,year_format=?,`separator`=?,sequence_digits=?,start_sequence=?,enabled=? WHERE id=?",
                 data.get("name"), data.get("business_type"), data.get("prefix"), data.get("year_format"), data.get("separator"),
                 data.get("sequence_digits"), data.get("start_sequence"), data.get("enabled"), id);
         if (count == 0) throw new BizException("病理号规则不存在");
+        audit.log(request, "修改病理号规则", "数字切片", id, "SUCCESS",
+                "流水号位数=" + data.get("sequence_digits") + ", enabled=" + data.get("enabled"));
         return ApiResponse.ok(find(id));
     }
 
