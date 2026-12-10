@@ -2,7 +2,11 @@ package com.medreport.report;
 
 import com.medreport.auth.RequirePermission;
 import com.medreport.common.ApiResponse;
+import com.medreport.common.BizException;
+import com.medreport.file.FileAssetService;
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -12,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
 
@@ -21,7 +26,13 @@ public class ReportController {
     private final JdbcTemplate jdbc;
     private final ReportService service;
 
-    public ReportController(JdbcTemplate jdbc, ReportService service) { this.jdbc = jdbc; this.service = service; }
+    private final FileAssetService files;
+
+    public ReportController(JdbcTemplate jdbc, ReportService service, FileAssetService files) {
+        this.jdbc = jdbc;
+        this.service = service;
+        this.files = files;
+    }
 
     @GetMapping
     @RequirePermission({"DATA_VIEW","REPORT_GENERATE"})
@@ -54,12 +65,28 @@ public class ReportController {
 
     @GetMapping("/{id}/download")
     @RequirePermission({"DATA_VIEW","REPORT_GENERATE"})
-    public ResponseEntity<FileSystemResource> download(@PathVariable long id) {
+    public ResponseEntity<Resource> download(@PathVariable long id) {
         Map<String, Object> batch = service.find(id);
-        Path path = Path.of(String.valueOf(batch.get("file_path")));
+        if (batch.get("file_path") instanceof String filePath) {
+            Path path = Path.of(filePath);
+            if (Files.isRegularFile(path)) {
+                return downloadHeaders(path.getFileName().toString()).body(new FileSystemResource(path));
+            }
+        }
+        var assets = jdbc.queryForList("""
+                SELECT id FROM file_asset
+                WHERE file_type='REPORT' AND business_id=? AND business_type=? AND deleted=0
+                ORDER BY id DESC LIMIT 1
+                """, Long.class, id, batch.get("report_type"));
+        if (assets.isEmpty()) throw new BizException(404, "未找到该批次的历史文件");
+        var file = files.download(assets.getFirst());
+        return downloadHeaders(file.name()).contentLength(file.size()).body(new InputStreamResource(file.input()));
+    }
+
+    private ResponseEntity.BodyBuilder downloadHeaders(String filename) {
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM)
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(path.getFileName().toString(), StandardCharsets.UTF_8).build().toString())
-                .body(new FileSystemResource(path));
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(filename, StandardCharsets.UTF_8).build().toString());
     }
 
     private List<Long> ids(Object value){if(!(value instanceof List<?> list))return List.of();
