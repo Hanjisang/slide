@@ -18,31 +18,52 @@ public class ReportPackageBuilder {
             "EXAM", "exam_result exam_time", "OPERATION", "medical_operation operation_time",
             "MEDICATION", "medication start_time", "PATHOLOGY", "pathology_case created_at");
 
-    public List<Map<String,Object>> buildPeriod(String dataset, LocalDateTime from, LocalDateTime until) {
+    public Iterable<Map<String,Object>> buildPeriod(String dataset, LocalDateTime from, LocalDateTime until) {
         String definition = DATASETS.get(dataset);
         if (definition == null || from == null || until == null || !from.isBefore(until)) {
             throw new BizException("上报计划需要有效的数据集和统计周期");
         }
         String[] columns = definition.split(" ");
-        List<Map<String,Object>> records = jdbc.queryForList("SELECT * FROM " + columns[0] + " WHERE "
-                + columns[1] + ">=? AND " + columns[1] + "<? ORDER BY id LIMIT 10001", from, until);
-        if (records.isEmpty()) throw new BizException("统计周期内没有可上报数据");
-        if (records.size() > 10000) throw new BizException("统计周期数据超过 10000 条，请缩小范围");
-        String businessType = "PATHOLOGY".equals(dataset) ? "PATHOLOGY_CASE" : dataset;
-        for (Map<String,Object> record : records) {
-            Object id = record.get("id");
-            Object patientId = "PATIENT".equals(dataset) ? id : record.get("patient_id");
-            if (patientId != null && !"PASSED".equals(jdbc.queryForObject("SELECT quality_status FROM patient WHERE id=?", String.class, patientId))) {
-                throw new BizException("数据记录 " + id + " 关联的患者未通过质量校验");
+        String query = "SELECT * FROM " + columns[0] + " WHERE " + columns[1] + ">=? AND "
+                + columns[1] + "<? AND id>? ORDER BY id LIMIT 500";
+        return () -> new Iterator<>() {
+            private Iterator<Map<String,Object>> page = Collections.emptyIterator();
+            private long after;
+            private boolean finished;
+
+            @Override public boolean hasNext() {
+                if (page.hasNext()) return true;
+                if (finished) return false;
+                var records = jdbc.queryForList(query, from, until, after);
+                finished = records.size() < 500;
+                page = records.iterator();
+                if (!page.hasNext() && after == 0) throw new BizException("统计周期内没有可上报数据");
+                return page.hasNext();
             }
-            Integer errors = jdbc.queryForObject("""
-                    SELECT COUNT(*) FROM validation_error
-                    WHERE ((business_type=? AND business_id=?) OR (business_type='PATIENT' AND business_id=?))
-                    AND status IN ('PENDING','FAILED','CORRECTED','IGNORED')
-                    """, Integer.class, businessType, id, patientId);
-            if (errors != null && errors > 0) throw new BizException("数据记录 " + id + " 存在未通过的质量校验");
+
+            @Override public Map<String,Object> next() {
+                if (!hasNext()) throw new NoSuchElementException();
+                var record = page.next();
+                after = ((Number) record.get("id")).longValue();
+                validatePeriodRecord(dataset, record);
+                return record;
+            }
+        };
+    }
+
+    private void validatePeriodRecord(String dataset, Map<String,Object> record) {
+        String businessType = "PATHOLOGY".equals(dataset) ? "PATHOLOGY_CASE" : dataset;
+        Object id = record.get("id");
+        Object patientId = "PATIENT".equals(dataset) ? id : record.get("patient_id");
+        if (patientId != null && !"PASSED".equals(jdbc.queryForObject("SELECT quality_status FROM patient WHERE id=?", String.class, patientId))) {
+            throw new BizException("数据记录 " + id + " 关联的患者未通过质量校验");
         }
-        return records;
+        Integer errors = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM validation_error
+                WHERE ((business_type=? AND business_id=?) OR (business_type='PATIENT' AND business_id=?))
+                AND status IN ('PENDING','FAILED','CORRECTED','IGNORED')
+                """, Integer.class, businessType, id, patientId);
+        if (errors != null && errors > 0) throw new BizException("数据记录 " + id + " 存在未通过的质量校验");
     }
 
     public List<Map<String,Object>> project(List<Map<String,Object>> records, List<Map<String,Object>> fields, String dataset) {

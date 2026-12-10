@@ -158,6 +158,12 @@ CREATE TABLE IF NOT EXISTS report_batch (
   last_error VARCHAR(1000), report_spec_id BIGINT, report_job_id BIGINT, precheck_status VARCHAR(30), transfer_status VARCHAR(30), created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   reported_at DATETIME
 );
+CREATE TABLE IF NOT EXISTS report_delivery_review (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT, batch_id BIGINT NOT NULL, outcome VARCHAR(20) NOT NULL,
+  reason VARCHAR(500) NOT NULL, operator VARCHAR(64) NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_delivery_review_batch (batch_id)
+);
+
 CREATE TABLE IF NOT EXISTS report_record (
   id BIGINT PRIMARY KEY AUTO_INCREMENT, batch_id BIGINT NOT NULL, business_type VARCHAR(30) NOT NULL, business_id BIGINT NOT NULL,
   status VARCHAR(20) NOT NULL, error_message VARCHAR(1000), created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -167,7 +173,7 @@ CREATE TABLE IF NOT EXISTS report_record (
 CREATE TABLE IF NOT EXISTS storage_target (
   id BIGINT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(100) NOT NULL, storage_type VARCHAR(20) NOT NULL,
   endpoint VARCHAR(500), access_key_encrypted VARCHAR(1000), secret_key_encrypted VARCHAR(1000), bucket VARCHAR(100) NOT NULL,
-  base_path VARCHAR(500), storage_class VARCHAR(20) NOT NULL, enabled TINYINT NOT NULL DEFAULT 1,
+  base_path VARCHAR(500), storage_class VARCHAR(20) NOT NULL, mount_alias VARCHAR(16) NOT NULL DEFAULT 'LEGACY', enabled TINYINT NOT NULL DEFAULT 1,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS archive_task (
@@ -245,7 +251,7 @@ CREATE TABLE IF NOT EXISTS report_job (
   status VARCHAR(30) NOT NULL DEFAULT 'WAITING', started_at DATETIME, finished_at DATETIME, batch_id BIGINT,
   attempt_count INT NOT NULL DEFAULT 0, result_message VARCHAR(1000), error_message VARCHAR(1000),
   execution_mode VARCHAR(24) NOT NULL DEFAULT 'GENERATE_AND_SEND', send_authorized TINYINT NOT NULL DEFAULT 0,
-  period_start DATETIME, period_end DATETIME, spec_snapshot JSON,
+  period_start DATETIME, period_end DATETIME, spec_snapshot JSON, send_operator VARCHAR(64) NOT NULL DEFAULT 'SYSTEM',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uk_report_job_schedule(plan_id,scheduled_at), KEY idx_report_job_queue(status,priority,scheduled_at)
 );
@@ -337,7 +343,7 @@ SELECT 'JVM Heap 使用率过高','JVM_HEAP_USAGE_HIGH',90,'WARNING',1 WHERE NOT
 INSERT INTO alert_rule(name,rule_type,threshold_value,severity,enabled)
 SELECT 'MySQL 不可用','MYSQL_DOWN',1,'CRITICAL',1 WHERE NOT EXISTS(SELECT 1 FROM alert_rule WHERE rule_type='MYSQL_DOWN');
 INSERT INTO alert_rule(name,rule_type,threshold_value,severity,enabled)
-SELECT 'MinIO 不可用','MINIO_DOWN',1,'CRITICAL',1 WHERE NOT EXISTS(SELECT 1 FROM alert_rule WHERE rule_type='MINIO_DOWN');
+SELECT '文件存储不可用','FILE_STORAGE_DOWN',1,'CRITICAL',1 WHERE NOT EXISTS(SELECT 1 FROM alert_rule WHERE rule_type='FILE_STORAGE_DOWN');
 INSERT INTO alert_rule(name,rule_type,threshold_value,severity,enabled)
 SELECT 'Slide Worker 不可用','SLIDE_WORKER_DOWN',1,'CRITICAL',1 WHERE NOT EXISTS(SELECT 1 FROM alert_rule WHERE rule_type='SLIDE_WORKER_DOWN');
 INSERT INTO alert_rule(name,rule_type,threshold_value,severity,enabled)

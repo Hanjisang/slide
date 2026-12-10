@@ -24,6 +24,7 @@ export const statusLabels: Record<string, string> = {
   PRECHECKING: '预审核中',
   GENERATING: '生成中',
   REPORTING: '上报中',
+  DELIVERY_UNKNOWN: '待核对送达',
   OPEN: '待处理',
   ACKNOWLEDGED: '已确认',
   CLOSED: '已关闭',

@@ -24,7 +24,12 @@ public class ZipReportExporter implements ReportExporter {
             Files.createDirectories(context.exportDirectory(reportDir)); Path path = context.exportDirectory(reportDir).resolve(context.fileStem() + ".zip");
             try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(path, java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE))) {
                 zip.putNextEntry(new ZipEntry(context.fileStem() + ".json"));
-                zip.write(mapper.writeValueAsString(context.document()).getBytes(context.charset()));
+                var writer = new java.io.OutputStreamWriter(zip, context.charset());
+                try (var json = mapper.createGenerator(writer)) {
+                    json.disable(com.fasterxml.jackson.core.JsonGenerator.Feature.AUTO_CLOSE_TARGET);
+                    mapper.writeValue(json, context.document());
+                }
+                writer.flush();
                 zip.closeEntry();
             }
             return new ExportResult(path.toAbsolutePath(), "ZIP", Files.size(path));

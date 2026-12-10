@@ -102,6 +102,16 @@ public class FileAssetService implements ApplicationRunner {
         return new DownloadFile(String.valueOf(asset.get("display_name")),meta.size(),storage.read(target,String.valueOf(asset.get("object_key"))));
     }
 
+    public DownloadFile downloadVersion(long id, int version) {
+        Map<String,Object> asset = find(id);
+        var rows = jdbc.queryForList("SELECT * FROM file_version WHERE file_id=? AND version_no=?", id, version);
+        if (rows.isEmpty()) throw new BizException("文件版本不存在");
+        var stored = rows.getFirst();
+        var target = targets.find(((Number)stored.get("storage_target_id")).longValue());
+        return new DownloadFile(String.valueOf(asset.get("file_name")), ((Number)stored.get("file_size")).longValue(),
+                storage.read(target, String.valueOf(stored.get("object_key"))));
+    }
+
     public byte[] batchDownload(List<Long> ids){
         if(ids.isEmpty())throw new BizException("请选择文件");
         try(ByteArrayOutputStream bytes=new ByteArrayOutputStream();ZipOutputStream zip=new ZipOutputStream(bytes)){

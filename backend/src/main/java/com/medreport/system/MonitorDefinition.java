@@ -25,7 +25,7 @@ public record MonitorDefinition(
     public static List<MonitorDefinition> defaults() {
         return List.of(
                 component("mysql", "MySQL 数据库", "MYSQL_DOWN", "CRITICAL"),
-                component("minio", "MinIO 对象存储", "MINIO_DOWN", "CRITICAL"),
+                component("fileStorage", "文件存储", "FILE_STORAGE_DOWN", "CRITICAL"),
                 component("slideWorker", "Slide Worker", "SLIDE_WORKER_DOWN", "CRITICAL"),
                 component("goParser", "Go Parser", "GO_PARSER_DOWN", "WARNING"),
                 resource("cpu", "CPU", "CPU_USAGE_HIGH", 90, 85),

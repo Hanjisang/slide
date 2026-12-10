@@ -61,7 +61,25 @@ public class ReportController {
 
     @PostMapping("/{id}/send")
     @RequirePermission("REPORT_SEND")
-    public ApiResponse<ReportModels.SendResult> send(@PathVariable long id) { return ApiResponse.ok(service.send(id, true)); }
+    public ApiResponse<ReportModels.SendResult> send(@PathVariable long id, jakarta.servlet.http.HttpServletRequest request) {
+        return ApiResponse.ok(service.send(id, com.medreport.system.AuditService.username(request)));
+    }
+
+    public record DeliveryReview(String outcome, String reason) {}
+
+    @PostMapping("/{id}/delivery-review")
+    @RequirePermission("REPORT_SEND")
+    public ApiResponse<Void> reconcileDelivery(@PathVariable long id, @RequestBody DeliveryReview review,
+                                              jakarta.servlet.http.HttpServletRequest request) {
+        service.reconcileDelivery(id, review.outcome(), review.reason(), com.medreport.system.AuditService.username(request));
+        return ApiResponse.ok();
+    }
+
+    @GetMapping("/{id}/delivery-review")
+    @RequirePermission("REPORT_SEND")
+    public ApiResponse<List<Map<String,Object>>> deliveryReviews(@PathVariable long id) {
+        return ApiResponse.ok(service.deliveryReviews(id));
+    }
 
     @GetMapping("/{id}/download")
     @RequirePermission({"DATA_VIEW","REPORT_GENERATE"})
@@ -79,7 +97,7 @@ public class ReportController {
                 ORDER BY id DESC LIMIT 1
                 """, Long.class, id, batch.get("report_type"));
         if (assets.isEmpty()) throw new BizException(404, "未找到该批次的历史文件");
-        var file = files.download(assets.getFirst());
+        var file = files.downloadVersion(assets.getFirst(), 1);
         return downloadHeaders(file.name()).contentLength(file.size()).body(new InputStreamResource(file.input()));
     }
 

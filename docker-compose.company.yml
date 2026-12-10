@@ -23,25 +23,6 @@ services:
       timeout: 5s
       retries: 30
 
-  minio:
-    image: 10.25.13.206:5000/custom-develop/minio/minio:RELEASE.2025-04-22T22-12-26Z
-    pull_policy: always
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin123}
-    ports:
-      - "9000:9000"
-      - "9001:9001"
-    volumes:
-      - minio_data:/data
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 5s
-      timeout: 3s
-      retries: 30
-
   go-parser:
     image: 10.25.13.206:5000/custom-develop/medical-report-mvp-go-parser:${APP_IMAGE_TAG:-latest}
     pull_policy: always
@@ -109,13 +90,13 @@ services:
       DB_USERNAME: medical
       DB_PASSWORD: ${MYSQL_PASSWORD:-medical123}
       APP_SECRET: ${APP_SECRET:-medical-report-demo-secret-change-me}
-      MINIO_ENDPOINT: http://minio:9000
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin123}
       SLIDE_WORKER_URL: http://slide-worker:8000
       SLIDE_CACHE_DIR: /data/slides
       SLIDE_INGRESS_DIR: /data/slide-ingress
       STORAGE_ROOT: /data/storage
+      STORAGE_ARCHIVE_ROOT: /data/storage-archive
+      STORAGE_BACKUP_ROOT: /data/storage-backup
+      STORAGE_REQUIRE_MOUNT: "true"
       INSTITUTION_CODE: ${INSTITUTION_CODE:?Set a stable institution code for this database}
       MOCK_SOURCE_JDBC_URL: jdbc:mysql://mysql:3306/mock_hospital?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
       MOCK_REPORT_URL: http://backend:8080/api/mock-report/receive
@@ -128,10 +109,10 @@ services:
       - slide_cache:/data/slides
       - slide_ingress:/data/slide-ingress
       - storage_data:/data/storage
+      - archive_data:/data/storage-archive
+      - backup_data:/data/storage-backup
     depends_on:
       mysql:
-        condition: service_healthy
-      minio:
         condition: service_healthy
       slide-worker:
         condition: service_healthy
@@ -166,9 +147,10 @@ services:
 
 volumes:
   mysql_data:
-  minio_data:
   slide_cache:
     name: medical-report-mvp_slide_cache
   slide_ingress:
   report_data:
   storage_data:
+  archive_data:
+  backup_data:

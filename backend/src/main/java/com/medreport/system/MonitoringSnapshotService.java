@@ -2,7 +2,6 @@ package com.medreport.system;
 
 import com.medreport.slide.storage.S3StorageProvider;
 import com.medreport.slide.storage.StorageTargetService;
-import io.minio.MinioClient;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -24,19 +23,17 @@ public class MonitoringSnapshotService {
     private final JdbcTemplate jdbc;
     private final StorageTargetService targets;
     private final S3StorageProvider storage;
-    private final MinioClient minio;
     private final RestClient worker;
     private final InMemoryCriticalAlertBuffer criticalBuffer;
     private volatile Map<String, Object> cached;
     private volatile long cachedAt;
 
-    public MonitoringSnapshotService(JdbcTemplate jdbc, StorageTargetService targets, S3StorageProvider storage, MinioClient minio,
+    public MonitoringSnapshotService(JdbcTemplate jdbc, StorageTargetService targets, S3StorageProvider storage,
                                      RestClient.Builder builder, InMemoryCriticalAlertBuffer criticalBuffer,
                                      @Value("${app.slide-worker-url}") String workerUrl) {
         this.jdbc = jdbc;
         this.targets = targets;
         this.storage = storage;
-        this.minio = minio;
         this.worker = builder.baseUrl(workerUrl).build();
         this.criticalBuffer = criticalBuffer;
     }
@@ -67,7 +64,7 @@ public class MonitoringSnapshotService {
         components.put("goParser", goParserHealth(workerHealth));
 
         List<Map<String, Object>> storageTargets = mysqlUp ? storageTargets() : List.of();
-        components.put("minio", minioHealth(storageTargets));
+        components.put("fileStorage", aggregateStorage(storageTargets));
 
         Map<String, Object> resources = resources();
         Map<String, Object> queues = mysqlUp ? queues() : unavailableQueues();
@@ -128,7 +125,7 @@ public class MonitoringSnapshotService {
     private List<Map<String, Object>> storageTargets() {
         List<Map<String, Object>> result = new ArrayList<>();
         for (Map<String, Object> row : targets.listSafe()) {
-            if (!enabled(row.get("enabled"))) continue;
+            if (!enabled(row.get("enabled")) || !"FILE".equals(row.get("storage_type"))) continue;
             Map<String, Object> item = new LinkedHashMap<>(row);
             try {
                 item.putAll(storage.probe(targets.find(((Number) row.get("id")).longValue())));
@@ -144,27 +141,11 @@ public class MonitoringSnapshotService {
         return result;
     }
 
-    private Map<String, Object> aggregateMinio(List<Map<String, Object>> storageTargets) {
+    private Map<String, Object> aggregateStorage(List<Map<String, Object>> storageTargets) {
         if (storageTargets.isEmpty()) return Map.of("status", "DOWN", "message", "没有可用的存储目标");
         long down = storageTargets.stream().filter(row -> !"UP".equals(row.get("status"))).count();
         String status = down == 0 ? "UP" : down == storageTargets.size() ? "DOWN" : "DEGRADED";
         return Map.of("status", status, "targetCount", storageTargets.size(), "unavailableTargets", down);
-    }
-
-    private Map<String, Object> minioHealth(List<Map<String, Object>> storageTargets) {
-        try {
-            var buckets = minio.listBuckets();
-            Map<String, Object> result = new LinkedHashMap<>();
-            result.put("status", "UP");
-            result.put("bucketCount", buckets.size());
-            result.put("targetCount", storageTargets.size());
-            return result;
-        } catch (Exception ex) {
-            Map<String, Object> result = new LinkedHashMap<>(aggregateMinio(storageTargets));
-            result.put("status", "DOWN");
-            result.put("message", safeMessage(ex));
-            return result;
-        }
     }
 
     private Map<String, Object> resources() {

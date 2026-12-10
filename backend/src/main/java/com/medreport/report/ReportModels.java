@@ -8,7 +8,7 @@ import java.util.Map;
 
 public final class ReportModels {
     private ReportModels() {}
-    public record ReportContext(String batchNo, String reportType, List<Map<String, Object>> records, Map<String,Object> options) {
+    public record ReportContext(String batchNo, String reportType, Iterable<Map<String, Object>> records, Map<String,Object> options) {
         public ReportContext(String batchNo,String reportType,List<Map<String,Object>> records){this(batchNo,reportType,records,Map.of());}
         public Charset charset() {
             return switch (String.valueOf(options.getOrDefault("encoding", "UTF-8"))) {
@@ -37,5 +37,13 @@ public final class ReportModels {
     }
     public record ExportResult(Path path, String format, long size) {}
     public record ReportPackage(long batchId, Path path, String endpoint, String senderType) {}
-    public record SendResult(boolean success, String message) {}
+    public enum Delivery { SUCCESS, FAILED, UNKNOWN }
+    public record SendResult(boolean success, String message, Delivery delivery) {
+        public SendResult(boolean success, String message) {
+            this(success, message, success ? Delivery.SUCCESS : Delivery.FAILED);
+        }
+        public static SendResult unknown(String message) {
+            return new SendResult(false, message, Delivery.UNKNOWN);
+        }
+    }
 }

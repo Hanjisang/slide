@@ -27,13 +27,13 @@ mybatis-plus:
 app:
   institution-code: ${INSTITUTION_CODE:DEMO}
   secret: ${APP_SECRET:change-this-demo-secret-before-production}
-  minio:
-    endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
-    access-key: ${MINIO_ACCESS_KEY:minioadmin}
-    secret-key: ${MINIO_SECRET_KEY:minioadmin123}
+  legacy-storage-read: ${LEGACY_STORAGE_READ:false}
   slide-worker-url: ${SLIDE_WORKER_URL:http://localhost:8000}
   slide-cache-dir: ${SLIDE_CACHE_DIR:./data/slides}
   slide-ingress-dir: ${SLIDE_INGRESS_DIR:./data/slide-ingress}
   storage-root: ${STORAGE_ROOT:./data/storage}
+  storage-archive-root: ${STORAGE_ARCHIVE_ROOT:./data/storage-archive}
+  storage-backup-root: ${STORAGE_BACKUP_ROOT:./data/storage-backup}
+  storage-require-mount: ${STORAGE_REQUIRE_MOUNT:false}
   report-dir: ${REPORT_DIR:./data/reports}
   mock-report-url: ${MOCK_REPORT_URL:http://localhost:8080/api/mock-report/receive}

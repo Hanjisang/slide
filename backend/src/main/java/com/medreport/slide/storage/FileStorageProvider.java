@@ -15,17 +15,57 @@ import java.util.Map;
 
 @Component
 class FileStorageProvider {
-    private final Path root;
+    private final Map<String, Path> mounts;
+    private final boolean requireMount;
 
-    FileStorageProvider(@Value("${app.storage-root:./data/storage}") String root) {
-        this.root = Path.of(root).toAbsolutePath().normalize();
+    @org.springframework.beans.factory.annotation.Autowired
+    FileStorageProvider(@Value("${app.storage-root:./data/storage}") String legacy,
+                        @Value("${app.storage-archive-root:./data/storage-archive}") String archive,
+                        @Value("${app.storage-backup-root:./data/storage-backup}") String backup,
+                        @Value("${app.storage-require-mount:false}") boolean requireMount) {
+        Path legacyRoot = Path.of(legacy).toAbsolutePath().normalize();
+        mounts = Map.of("LEGACY", legacyRoot, "ARCHIVE", Path.of(archive).toAbsolutePath().normalize(),
+                "BACKUP", Path.of(backup).toAbsolutePath().normalize());
+        if (new java.util.HashSet<>(mounts.values()).size() != mounts.size()) {
+            throw new IllegalArgumentException("Storage mount directories must be distinct");
+        }
+        this.requireMount = requireMount;
+    }
+
+    FileStorageProvider(String legacy) {
+        this(legacy, legacy + "-archive", legacy + "-backup", false);
+    }
+
+    Path storageRoot(String alias) {
+        Path root = mounts.get(alias);
+        if (root == null) throw new BizException("未知的存储挂载别名");
+        try {
+            if (requireMount) {
+                boolean mounted;
+                try (var entries = Files.lines(Path.of("/proc/self/mountinfo"))) {
+                    mounted = entries.anyMatch(line -> {
+                        String[] parts = line.split(" ", 6);
+                        return parts.length >= 5 && parts[4].equals(root.toString());
+                    });
+                }
+                if (!mounted) throw new IOException("Missing mount");
+            }
+            if (!"LEGACY".equals(alias) && requireMount) {
+                Path marker = root.resolve(".medreport-storage");
+                if (!Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)
+                        || !alias.equals(Files.readString(marker).trim())) throw new IOException("Mount marker mismatch");
+            }
+        } catch (IOException ex) {
+            throw new BizException("STORAGE_MOUNT_UNAVAILABLE: 存储挂载缺失或标识不匹配 (" + alias + ")");
+        }
+        return root;
     }
 
     private Path objectPath(StorageTarget target, String key) {
         if (target.id() <= 0 || key == null || key.isBlank() || key.contains("\\") || key.contains(":")) {
             throw new BizException("对象键无效");
         }
-        Path path = root.resolve(Long.toString(target.id()));
+        Path path = storageRoot(target.mountAlias()).resolve(Long.toString(target.id()));
         for (String component : key.split("/", -1)) {
             if (component.isBlank() || component.equals(".") || component.equals("..")) throw new BizException("对象键无效");
             path = path.resolve(component);

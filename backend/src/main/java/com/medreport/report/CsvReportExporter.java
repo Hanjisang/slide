@@ -20,9 +20,15 @@ public class CsvReportExporter implements ReportExporter {
     @Override public ExportResult export(ReportContext context) {
         try {
             Files.createDirectories(context.exportDirectory(reportDir)); Path path = context.exportDirectory(reportDir).resolve(context.fileStem() + ".csv");
-            List<String> headers = context.records().isEmpty() ? List.of("id") : new ArrayList<>(context.records().getFirst().keySet());
+            var records = context.records().iterator();
+            var first = records.hasNext() ? records.next() : null;
+            List<String> headers = first == null ? List.of("id") : new ArrayList<>(first.keySet());
             try (CSVPrinter printer = new CSVPrinter(Files.newBufferedWriter(path, context.charset(), java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE), CSVFormat.DEFAULT.builder().setHeader(headers.toArray(String[]::new)).get())) {
-                for (var record : context.records()) printer.printRecord(headers.stream().map(record::get).toList());
+                if (first != null) printer.printRecord(headers.stream().map(first::get).toList());
+                while (records.hasNext()) {
+                    var record = records.next();
+                    printer.printRecord(headers.stream().map(record::get).toList());
+                }
             }
             return new ExportResult(path.toAbsolutePath(), "CSV", Files.size(path));
         } catch (Exception ex) { throw new IllegalStateException("CSV 导出失败", ex); }

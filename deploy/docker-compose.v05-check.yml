@@ -1,8 +1,6 @@
 services:
   mysql:
     ports: !reset []
-  minio:
-    ports: !reset []
   slide-worker:
     image: medical-report-mvp-slide-worker:20260922-1452
     ports: !reset []

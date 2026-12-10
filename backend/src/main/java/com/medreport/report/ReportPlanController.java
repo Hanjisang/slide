@@ -24,7 +24,7 @@ public class ReportPlanController {
     @PostMapping("/{id}") public ApiResponse<Void> update(@PathVariable long id,@RequestBody Map<String,Object> body,HttpServletRequest request){plans.save(id,body,canSend(request));audit.log(request,"修改上报计划","数据上报",id,"SUCCESS",String.valueOf(body.get("name")));return ApiResponse.ok();}
     @DeleteMapping("/{id}") public ApiResponse<Void> delete(@PathVariable long id,HttpServletRequest request){plans.delete(id);audit.log(request,"删除上报计划","数据上报",id,"SUCCESS",null);return ApiResponse.ok();}
     @PostMapping("/{id}/run") public ApiResponse<Map<String,Object>> run(@PathVariable long id,HttpServletRequest request){
-        long executionId=plans.runNow(id,canSend(request));
+        long executionId=plans.runNow(id,canSend(request),AuditService.username(request));
         audit.log(request,"执行上报计划","数据上报",id,"SUCCESS",String.valueOf(executionId));
         return ApiResponse.ok(Map.of("batchId",executionId));
     }

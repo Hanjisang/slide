@@ -14,14 +14,16 @@ import org.springframework.stereotype.Component;
 @Order(20)
 class StorageMigrationRunner implements ApplicationRunner {
     private final JdbcTemplate jdbc;
+    private final StorageReferences references;
     private final StorageTargetService targets;
     private final S3StorageProvider storage;
     private final boolean offline;
 
-    StorageMigrationRunner(JdbcTemplate jdbc, StorageTargetService targets, S3StorageProvider storage,
+    StorageMigrationRunner(JdbcTemplate jdbc, StorageTargetService targets, S3StorageProvider storage, StorageReferences references,
             @Value("${app.scheduling-enabled:true}") boolean scheduling,
             @Value("${spring.main.web-application-type:servlet}") String webType) {
         this.jdbc = jdbc;
+        this.references = references;
         this.targets = targets;
         this.storage = storage;
         this.offline = !scheduling && "none".equalsIgnoreCase(webType);
@@ -39,14 +41,7 @@ class StorageMigrationRunner implements ApplicationRunner {
         var destination = new StorageTarget(id, legacy.name(), "FILE", null, null, null, "", "", legacy.storageClass(), true);
         long count = storage.migrate(legacy, destination);
         if (args.containsOption("commit-storage-cutover")) {
-            var keys = jdbc.queryForList("""
-                    SELECT object_key FROM slide_file WHERE storage_target_id=? AND deleted=0
-                    UNION SELECT archive_object_key FROM slide_file WHERE archive_target_id=? AND deleted=0
-                    UNION SELECT object_key FROM file_asset WHERE storage_target_id=? AND deleted=0
-                    UNION SELECT v.object_key FROM file_version v JOIN file_asset f ON f.id=v.file_id
-                      WHERE v.storage_target_id=? AND f.deleted=0
-                    UNION SELECT target_object_key FROM backup_task WHERE target_storage_id=? AND status='SUCCESS'
-                    """, String.class, id, id, id, id, id);
+            var keys = references.keys(id);
             for (String key : keys) if (key != null) {
                 if (!storage.metadata(legacy, key).equals(storage.metadata(destination, key))) {
                     throw new BizException("数据库引用的内容未通过迁移校验");

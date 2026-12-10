@@ -50,20 +50,43 @@ public class ReportGatewayService {
     public List<Map<String,Object>> fields(long specId){return jdbc.queryForList("SELECT * FROM report_spec_field WHERE spec_id=? ORDER BY sort_order,id",specId);}
     @Transactional
     public void updateField(long specId, long fieldId, Map<String, Object> body) {
+        Object[] values = fieldValues(specId, body);
         if (jdbc.update("""
-                UPDATE report_spec_field SET field_code=?,field_name=?,source_expression=?,data_type=?,
-                    required=?,dictionary_type=?,format_pattern=?,default_value=?,sort_order=?,enabled=?
+                UPDATE report_spec_field SET dataset_code=?,field_code=?,field_name=?,source_expression=?,data_type=?,
+                    required=?,max_length=?,dictionary_type=?,format_pattern=?,transform_type=?,default_value=?,sort_order=?,enabled=?
                 WHERE spec_id=? AND id=?
-                """, req(body,"fieldCode"),req(body,"fieldName"),body.get("sourceExpression"),
-                body.getOrDefault("dataType","STRING"),bool(body.get("required")),body.get("dictionaryType"),
-                body.get("formatPattern"),body.get("defaultValue"),body.getOrDefault("sortOrder",0),
-                bool(body.getOrDefault("enabled",true)),specId,fieldId) == 0) {
+                """, java.util.stream.Stream.concat(Arrays.stream(values), java.util.stream.Stream.of(specId, fieldId)).toArray()) == 0) {
             throw new BizException("字段不存在或不属于指定规范");
         }
     }
 
     @Transactional
-    public long saveField(long specId, Map<String,Object> b){spec(specId);jdbc.update("INSERT INTO report_spec_field(spec_id,dataset_code,field_code,field_name,source_expression,data_type,required,max_length,dictionary_type,format_pattern,transform_type,default_value,sort_order,enabled) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",specId,b.getOrDefault("datasetCode","PATIENT"),req(b,"fieldCode"),req(b,"fieldName"),b.get("sourceExpression"),b.getOrDefault("dataType","STRING"),bool(b.getOrDefault("required",false))?1:0,b.get("maxLength"),b.get("dictionaryType"),b.get("formatPattern"),b.get("transformType"),b.get("defaultValue"),b.getOrDefault("sortOrder",0),bool(b.getOrDefault("enabled",true))?1:0); return jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class);}
+    public long saveField(long specId, Map<String,Object> body) {
+        Object[] values = fieldValues(specId, body);
+        jdbc.update("""
+                INSERT INTO report_spec_field(dataset_code,field_code,field_name,source_expression,data_type,required,
+                    max_length,dictionary_type,format_pattern,transform_type,default_value,sort_order,enabled,spec_id)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                """, java.util.stream.Stream.concat(Arrays.stream(values), java.util.stream.Stream.of(specId)).toArray());
+        return jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
+    }
+
+    private Object[] fieldValues(long specId, Map<String,Object> body) {
+        String businessType = String.valueOf(spec(specId).get("business_type"));
+        String dataset = Objects.toString(body.get("datasetCode"), businessType);
+        if (!businessType.equals(dataset) || "PATHOLOGY_PACKAGE".equals(dataset)) throw new BizException("字段数据集与上报规范不匹配");
+        String code = req(body, "fieldCode"), source = Objects.toString(body.get("sourceExpression"), code);
+        if (!code.matches("[A-Za-z][A-Za-z0-9_]{0,63}") || !source.matches("[a-z][a-z0-9_]*")) throw new BizException("字段编码或来源字段无效");
+        String type = Objects.toString(body.get("dataType"), "STRING");
+        String transform = Objects.toString(body.get("transformType"), "NONE");
+        if (!Set.of("STRING","INTEGER","NUMBER","DECIMAL","DATE","DATETIME").contains(type)
+                || !Set.of("","NONE","TRIM","UPPERCASE","LOWERCASE").contains(transform)) throw new BizException("字段类型或转换方式无效");
+        Object max = body.get("maxLength");
+        if (max != null && (!(max instanceof Number number) || number.intValue() <= 0)) throw new BizException("最大长度必须为正整数");
+        return new Object[] {dataset,code,req(body,"fieldName"),source,type,bool(body.get("required")),max,
+                body.get("dictionaryType"),body.get("formatPattern"),transform,body.get("defaultValue"),
+                body.getOrDefault("sortOrder",0),bool(body.getOrDefault("enabled",true))};
+    }
 
     @Transactional public long createJob(Map<String,Object> b, String trigger, boolean canSend){
         String mode = Objects.toString(b.get("executionMode"), "");
@@ -78,8 +101,8 @@ public class ReportGatewayService {
             throw new BizException("请选择待上报记录");
         }
         var snapshot = snapshot(specId, spec);
-        try { jdbc.update("INSERT INTO report_job(job_no,plan_id,spec_id,trigger_type,scheduled_at,priority,execution_mode,period_start,period_end,send_authorized,spec_snapshot,status) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'WAITING')",
-                no,planId,specId,trigger,scheduled,priority,mode,only?b.get("periodStart"):null,only?b.get("periodEnd"):null,!only,snapshot.encode()); }
+        try { jdbc.update("INSERT INTO report_job(job_no,plan_id,spec_id,trigger_type,scheduled_at,priority,execution_mode,period_start,period_end,send_authorized,spec_snapshot,send_operator,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'WAITING')",
+                no,planId,specId,trigger,scheduled,priority,mode,b.get("periodStart"),b.get("periodEnd"),!only,snapshot.encode(), "SCHEDULE".equals(trigger) ? b.getOrDefault("operator","SYSTEM") : "SYSTEM"); }
         catch(org.springframework.dao.DuplicateKeyException e){
             if(planId!=null) return jdbc.queryForObject("SELECT id FROM report_job WHERE plan_id=? AND scheduled_at=? FOR UPDATE",Long.class,planId,scheduled);
             throw e;
@@ -101,27 +124,30 @@ public class ReportGatewayService {
         long pc=insertPrecheck(jobId,((Number)job.get("spec_id")).longValue(),operator); int total=0,failed=0,warn=0;
         var snapshot=ReportSpecSnapshot.decode(job.get("spec_snapshot"));
         Map<String,Object> spec=snapshot.spec(); List<Long> ids=jdbc.queryForList("SELECT business_id FROM report_job_item WHERE job_id=?",Long.class,jobId);
-        List<Map<String,Object>> records;
-        try { records=extract(job,snapshot,ids); } catch(BizException e){ issue(pc,null,null,"SYSTEM",null,e.getMessage(),"修正数据后重试","ERROR"); failed++; records=List.of(); }
         List<Map<String,Object>> rules=snapshot.rules();
-        total=records.size();
-        for (Map<String,Object> record : records) {
-            boolean recordFailed = false;
-            try {
-                Map<String,Object> mapped = builder.project(List.of(record), snapshot.fields(), String.valueOf(spec.get("business_type"))).getFirst();
-                for (Map<String,Object> rule : rules) {
-                    String field = String.valueOf(rule.get("field_code"));
-                    if (rulePasses(rule, value(mapped, field))) continue;
-                    String severity = String.valueOf(rule.get("severity"));
-                    if ("WARNING".equals(severity)) warn++; else recordFailed = true;
-                    issue(pc, spec.get("business_type"), record.get("id"), field, null,
-                            String.valueOf(rule.get("error_message")), rule.get("suggestion"), severity);
+        try {
+            for (Map<String,Object> record : extract(job,snapshot,ids)) {
+                total++;
+                boolean recordFailed = false;
+                try {
+                    Map<String,Object> mapped = builder.project(List.of(record), snapshot.fields(), String.valueOf(spec.get("business_type"))).getFirst();
+                    for (Map<String,Object> rule : rules) {
+                        String field = String.valueOf(rule.get("field_code"));
+                        if (rulePasses(rule, value(mapped, field))) continue;
+                        String severity = String.valueOf(rule.get("severity"));
+                        if ("WARNING".equals(severity)) warn++; else recordFailed = true;
+                        issue(pc, spec.get("business_type"), record.get("id"), field, null,
+                                String.valueOf(rule.get("error_message")), rule.get("suggestion"), severity);
+                    }
+                } catch (BizException ex) {
+                    recordFailed = true;
+                    issue(pc, spec.get("business_type"), record.get("id"), "MAPPING", null, ex.getMessage(), "检查字段映射和源数据", "ERROR");
                 }
-            } catch (BizException ex) {
-                recordFailed = true;
-                issue(pc, spec.get("business_type"), record.get("id"), "MAPPING", null, ex.getMessage(), "检查字段映射和源数据", "ERROR");
+                if (recordFailed) failed++;
             }
-            if (recordFailed) failed++;
+        } catch (BizException ex) {
+            issue(pc,null,null,"SYSTEM",null,ex.getMessage(),"修正数据后重试","ERROR");
+            failed++;
         }
         String status=failed>0?"BLOCKED":"PASSED"; jdbc.update("UPDATE report_precheck SET status=?,total_count=?,passed_count=?,failed_count=?,warning_count=?,finished_at=NOW() WHERE id=?",status,total,Math.max(0,total-failed),failed,warn,pc); jdbc.update("UPDATE report_job SET status=? WHERE id=?",failed>0?"BLOCKED":"READY",jobId); if(failed>0) alerts.emit("REPORT_PRECHECK_BLOCKED","WARNING","REPORT_JOB",jobId,"上报预审核未通过，共"+failed+"项失败"); return pc;
     }
@@ -156,20 +182,26 @@ public class ReportGatewayService {
         var ids = jdbc.queryForList("SELECT business_id FROM report_job_item WHERE job_id=?", Long.class, jobId);
         String type = String.valueOf(spec.get("business_type"));
         var records = extract(job, snapshot, ids);
-        var mapped = builder.project(records, snapshot.fields(), type);
-        verifyRules(snapshot.rules(), mapped);
         String format = String.valueOf(spec.get("file_format"));
         String batchNo = "RP" + UUID.randomUUID().toString().replace("-", "");
-        ReportContext context = new ReportContext(batchNo, type, mapped, exportOptions(job, spec, batchNo));
         ReportExporter exporter = exporters.stream().filter(x -> x.supports(format,type)).findFirst()
                 .orElseThrow(() -> new BizException("不支持导出格式"));
         jdbc.update("""
                 INSERT INTO report_batch(batch_no,report_type,format,total_count,status,sender_type,endpoint,report_spec_id,report_job_id,precheck_status)
                 VALUES (?,?,?,?,'GENERATING',?,?,?,?,'PASSED')
-                """, batchNo,type,format,records.size(),generateOnly(job)?"NONE":spec.get("transport_mode"),null,spec.get("id"),jobId);
+                """, batchNo,type,format,0,generateOnly(job)?"NONE":spec.get("transport_mode"),null,spec.get("id"),jobId);
         long batchId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
-        for (var record : records) jdbc.update("INSERT INTO report_record(batch_id,business_type,business_id,status) VALUES (?,?,?,'PENDING')",
-                batchId,type,record.get("id"));
+        var counts = new int[1];
+        Iterable<Map<String,Object>> mapped = () -> java.util.stream.StreamSupport.stream(records.spliterator(), false)
+                .map(record -> {
+                    var item = builder.project(List.of(record), snapshot.fields(), type).getFirst();
+                    verifyRules(snapshot.rules(), List.of(item));
+                    jdbc.update("INSERT INTO report_record(batch_id,business_type,business_id,status) VALUES (?,?,?,'PENDING')",
+                            batchId,type,record.get("id"));
+                    counts[0]++;
+                    return item;
+                }).iterator();
+        ReportContext context = new ReportContext(batchNo, type, mapped, exportOptions(job, spec, batchNo));
         Path exportDirectory = context.exportDirectory(Path.of(reportDirectory)).toAbsolutePath();
         ExportResult exported;
         try {
@@ -190,7 +222,7 @@ public class ReportGatewayService {
                     }
                 });
         files.registerGenerated(exported.path(),type,batchId,"SYSTEM");
-        jdbc.update("UPDATE report_batch SET file_path=?,format=?,status='READY' WHERE id=?",exported.path().toString(),exported.format(),batchId);
+        jdbc.update("UPDATE report_batch SET file_path=?,format=?,total_count=?,status='READY' WHERE id=?",exported.path().toString(),exported.format(),counts[0],batchId);
         jdbc.update("UPDATE report_job SET status=?,batch_id=?,error_message=NULL,finished_at=NOW() WHERE id=?",generateOnly(job)?"GENERATED":"READY",batchId,jobId);
         return batchId;
     }
@@ -213,13 +245,13 @@ public class ReportGatewayService {
         return Map.of("encoding",encoding,"fileStem",stem,"isolated",true,
                 "fileStructure", Objects.toString(spec.get("file_structure"), "ENVELOPE"));
     }
-    public ReportModels.SendResult send(long jobId) {
+    public ReportModels.SendResult send(long jobId, String operator) {
         var task = job(jobId);
         if (generateOnly(task)) throw new BizException("仅生成任务不能发送");
         if (!(task.get("batch_id") instanceof Number batchId) || !Set.of("READY","FAILED").contains(task.get("status"))) {
             throw new BizException("任务未准备好");
         }
-        return legacy.send(batchId.longValue(), true);
+        return legacy.send(batchId.longValue(), operator);
     }
     @Scheduled(fixedDelay=30000,initialDelay=15000)
     public void runQueue() {
@@ -250,14 +282,14 @@ public class ReportGatewayService {
             }
         }
         var outstanding = jdbc.queryForList("""
-                SELECT b.id FROM report_job j JOIN report_batch b ON b.id=j.batch_id
+                SELECT b.id,j.send_operator FROM report_job j JOIN report_batch b ON b.id=j.batch_id
                 WHERE j.execution_mode='GENERATE_AND_SEND' AND j.send_authorized=1
                   AND j.status='READY' AND b.status='READY' AND b.sender_type<>'NONE'
                 ORDER BY j.priority DESC,j.id LIMIT 10
                 """);
         for (var batch : outstanding) {
             try {
-                legacy.send(((Number) batch.get("id")).longValue(), false);
+                legacy.send(((Number) batch.get("id")).longValue(), Objects.toString(batch.get("send_operator"), "SYSTEM"));
             } catch (Exception ex) {
                 org.slf4j.LoggerFactory.getLogger(ReportGatewayService.class).warn("Could not send pending batch {}", batch.get("id"), ex);
             }
@@ -278,13 +310,9 @@ public class ReportGatewayService {
         return !"GENERATE_AND_SEND".equals(job.get("execution_mode")) || !bool(job.get("send_authorized"));
     }
 
-    private List<Map<String,Object>> extract(Map<String,Object> job, ReportSpecSnapshot snapshot, List<Long> ids) {
+    private Iterable<Map<String,Object>> extract(Map<String,Object> job, ReportSpecSnapshot snapshot, List<Long> ids) {
         var spec = snapshot.spec();
         String type = String.valueOf(spec.get("business_type"));
-        if (!generateOnly(job) || "MANUAL".equals(job.get("trigger_type"))) {
-            if (ids.isEmpty() && job.get("plan_id") == null) throw new BizException("任务未指定上报范围");
-            return builder.build(type, ids);
-        }
         if (!bool(spec.get("enabled"))) throw new BizException("上报规范已停用");
         var effectiveDate = dateTime(job.get("scheduled_at")).toLocalDate();
         var start = spec.get("effective_from");
@@ -293,8 +321,20 @@ public class ReportGatewayService {
                 || (end != null && effectiveDate.isAfter(java.time.LocalDate.parse(end.toString())))) {
             throw new BizException("计划时间不在规范生效范围内");
         }
+        if ("PATHOLOGY_PACKAGE".equals(type)) {
+            if (ids.isEmpty() || !"ZIP".equals(spec.get("file_format"))) {
+                throw new BizException("病理上报包必须明确选择病例并使用 ZIP 固定结构");
+            }
+            return builder.build(type, ids);
+        }
         if (snapshot.fields().isEmpty()) {
             throw new BizException("规范未配置启用的上报字段");
+        }
+        if ("MANUAL".equals(job.get("trigger_type"))) {
+            if (ids.isEmpty() || !Set.of("PATIENT","PATHOLOGY").contains(type)) {
+                throw new BizException("手动任务必须明确选择该规范支持的病例范围");
+            }
+            return builder.build(type, ids);
         }
         return builder.buildPeriod(type, dateTime(job.get("period_start")), dateTime(job.get("period_end")));
     }

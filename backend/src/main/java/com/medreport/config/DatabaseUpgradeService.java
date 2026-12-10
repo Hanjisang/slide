@@ -82,6 +82,8 @@ public class DatabaseUpgradeService implements ApplicationRunner {
         addColumn("report_job", "execution_mode", "VARCHAR(24) NOT NULL DEFAULT 'GENERATE_AND_SEND'");
         addColumn("report_job", "send_authorized", "TINYINT NOT NULL DEFAULT 0");
         addColumn("report_job", "spec_snapshot", "JSON");
+        addColumn("report_job", "send_operator", "VARCHAR(64) NOT NULL DEFAULT 'SYSTEM'");
+        addColumn("storage_target", "mount_alias", "VARCHAR(16) NOT NULL DEFAULT 'LEGACY'");
         addColumn("report_spec", "file_structure", "VARCHAR(20) NOT NULL DEFAULT 'ENVELOPE'");
         addColumn("report_job", "period_start", "DATETIME");
         addColumn("report_job", "period_end", "DATETIME");
@@ -113,7 +115,7 @@ public class DatabaseUpgradeService implements ApplicationRunner {
                     WHEN 'JVM_HEAP_USAGE_HIGH' THEN 85 WHEN 'STORAGE_USAGE_HIGH' THEN 80 ELSE 0 END,
                   trigger_count=CASE WHEN rule_type IN ('COLLECT_FAILED','SLIDE_PARSE_FAILED','ARCHIVE_FAILED','BACKUP_FAILED','REPORT_FAILED','PARSER_FORMAT_FAILED') THEN 1 ELSE 2 END,
                   recovery_count=CASE WHEN rule_type IN ('COLLECT_FAILED','SLIDE_PARSE_FAILED','ARCHIVE_FAILED','BACKUP_FAILED','REPORT_FAILED','PARSER_FORMAT_FAILED') THEN 1 ELSE 2 END
-                WHERE rule_type IN ('CPU_USAGE_HIGH','MEMORY_USAGE_HIGH','DISK_USAGE_HIGH','JVM_HEAP_USAGE_HIGH','MYSQL_DOWN','MINIO_DOWN',
+                WHERE rule_type IN ('CPU_USAGE_HIGH','MEMORY_USAGE_HIGH','DISK_USAGE_HIGH','JVM_HEAP_USAGE_HIGH','MYSQL_DOWN','FILE_STORAGE_DOWN',
                   'SLIDE_WORKER_DOWN','GO_PARSER_DOWN','STORAGE_TARGET_DOWN','STORAGE_READ_FAILED','STORAGE_WRITE_FAILED','STORAGE_USAGE_HIGH',
                   'COLLECT_FAILED','SLIDE_PARSE_FAILED','ARCHIVE_FAILED','BACKUP_FAILED','REPORT_FAILED','COLLECT_STUCK','SLIDE_PARSE_STUCK',
                   'ARCHIVE_STUCK','BACKUP_STUCK','REPORT_STUCK','COLLECT_QUEUE_BACKLOG','SLIDE_QUEUE_BACKLOG','REPORT_QUEUE_BACKLOG',

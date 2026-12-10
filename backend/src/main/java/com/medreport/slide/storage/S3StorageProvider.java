@@ -15,9 +15,12 @@ import java.util.Map;
 @Component
 public class S3StorageProvider implements StorageProvider {
     private final FileStorageProvider files;
+    private final boolean legacyRead;
 
-    S3StorageProvider(FileStorageProvider files) {
+    @org.springframework.beans.factory.annotation.Autowired
+    S3StorageProvider(FileStorageProvider files, @org.springframework.beans.factory.annotation.Value("${app.legacy-storage-read:false}") boolean legacyRead) {
         this.files = files;
+        this.legacyRead = legacyRead;
     }
 
     @Override
@@ -138,6 +141,7 @@ public class S3StorageProvider implements StorageProvider {
     }
 
     private MinioClient client(StorageTarget target) {
+        ensureS3(target);
         return MinioClient.builder().endpoint(target.endpoint()).credentials(target.accessKey(), target.secretKey()).build();
     }
 
@@ -147,6 +151,7 @@ public class S3StorageProvider implements StorageProvider {
     }
 
     private void ensureS3(StorageTarget target) {
+        if (!legacyRead) throw new BizException("旧 S3 读取仅用于经授权的迁移或过渡环境");
         if (!"S3".equalsIgnoreCase(target.storageType())) throw new BizException("当前 StorageProvider 仅支持 S3");
         if (!target.enabled()) throw new BizException("存储目标已停用");
     }

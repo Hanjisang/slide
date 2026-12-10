@@ -24,7 +24,7 @@ class ReportRecoveryTest {
         when(jdbc.queryForList(anyString(), eq(9L))).thenReturn(List.of(
                 Map.of("status", "FAILED", "sender_type", "HTTP", "report_job_id", 3L)));
         when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(3L))).thenReturn(0);
-        assertThrows(com.medreport.common.BizException.class, () -> service.send(9, false));
+        assertThrows(com.medreport.common.BizException.class, () -> service.send(9, "SYSTEM"));
         verifyNoInteractions(sender);
     }
 
@@ -38,7 +38,7 @@ class ReportRecoveryTest {
         when(jdbc.queryForList(anyString(), eq(9L))).thenReturn(List.of(
                 Map.of("status", "READY", "sender_type", "HTTP", "file_path", path.toString(), "retry_count", 0)));
         when(jdbc.update(contains("SET status='REPORTING'"), eq(9L), eq("READY"), eq(0))).thenReturn(0);
-        assertThrows(com.medreport.common.BizException.class, () -> service.send(9, false));
+        assertThrows(com.medreport.common.BizException.class, () -> service.send(9, "SYSTEM"));
         verify(sender, never()).send(any());
     }
 }

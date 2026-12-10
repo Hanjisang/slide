@@ -50,7 +50,7 @@ class ReportJobController {
     }
     @PostMapping("/{id}/precheck") public ApiResponse<Map<String,Object>> precheck(@PathVariable long id,HttpServletRequest r){return ApiResponse.ok(Map.of("id",gateway.precheck(id,AuditService.username(r))));}
     @PostMapping("/{id}/generate") public ApiResponse<Map<String,Object>> generate(@PathVariable long id){long batch=gateway.generate(id);return ApiResponse.ok(Map.of("batchId",batch,"job",gateway.job(id)));}
-    @PostMapping("/{id}/send") @RequirePermission("REPORT_SEND") public ApiResponse<ReportModels.SendResult> send(@PathVariable long id){return ApiResponse.ok(gateway.send(id));}
+    @PostMapping("/{id}/send") @RequirePermission("REPORT_SEND") public ApiResponse<ReportModels.SendResult> send(@PathVariable long id,HttpServletRequest request){return ApiResponse.ok(gateway.send(id,AuditService.username(request)));}
 }
 
 @RestController

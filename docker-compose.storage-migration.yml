@@ -1,0 +1,15 @@
+services:
+  minio:
+    profiles: [legacy-storage]
+    image: ${LEGACY_MINIO_IMAGE:-minio/minio:RELEASE.2025-04-22T22-12-26Z}
+    command: server /data --address ":9000"
+    environment:
+      MINIO_ROOT_USER: ${LEGACY_MINIO_USER:?Set the previous storage service username}
+      MINIO_ROOT_PASSWORD: ${LEGACY_MINIO_PASSWORD:?Set the previous storage service password}
+    volumes:
+      - minio_data:/data
+
+volumes:
+  minio_data:
+    external: true
+    name: ${LEGACY_MINIO_VOLUME:?Set the existing legacy MinIO volume name}

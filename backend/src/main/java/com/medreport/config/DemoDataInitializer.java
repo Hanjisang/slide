@@ -68,9 +68,9 @@ public class DemoDataInitializer implements ApplicationRunner {
     private void createStorageTarget(String name, String storageClass) {
         if (jdbc.queryForObject("SELECT COUNT(*) FROM storage_target WHERE storage_type='FILE' AND storage_class=?", Integer.class, storageClass) == 0) {
             jdbc.update("""
-                    INSERT INTO storage_target(name,storage_type,bucket,base_path,storage_class,enabled)
-                    VALUES (?,'FILE','','',?,1)
-                    """, name, storageClass);
+                    INSERT INTO storage_target(name,storage_type,bucket,base_path,storage_class,mount_alias,enabled)
+                    VALUES (?,'FILE','','',?,?,1)
+                    """, name, storageClass, "HOT".equals(storageClass) ? "LEGACY" : storageClass);
         }
     }
 }
