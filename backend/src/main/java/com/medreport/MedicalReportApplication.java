@@ -8,7 +8,7 @@ public class MedicalReportApplication {
     public static void main(String[] args) {
         var context = SpringApplication.run(MedicalReportApplication.class, args);
         if (context.getEnvironment().containsProperty("migrate-storage-target")) {
-            context.close();
+            System.exit(SpringApplication.exit(context));
         }
     }
 }

@@ -124,8 +124,16 @@ public class ReportGatewayService {
                 issue.get("field_code"),issue.get("current_value"),b.get("newValue"),b.get("reason"),operator);
     }
 
-    @Transactional
     public long generate(long jobId) {
+        try {
+            return transactions.execute(status -> generateLocked(jobId));
+        } catch (RuntimeException ex) {
+            markGenerationFailed(jobId, ex, false);
+            throw ex;
+        }
+    }
+
+    private long generateLocked(long jobId) {
         var job = one("SELECT * FROM report_job WHERE id=? FOR UPDATE", jobId, "上报任务不存在");
         if (!"READY".equals(job.get("status")) || job.get("batch_id") != null) throw new BizException("任务尚未通过预审核或已生成");
         var snapshot = ReportSpecSnapshot.decode(job.get("spec_snapshot"));
@@ -168,7 +176,7 @@ public class ReportGatewayService {
                 });
         files.registerGenerated(exported.path(),type,batchId,"SYSTEM");
         jdbc.update("UPDATE report_batch SET file_path=?,format=?,status='READY' WHERE id=?",exported.path().toString(),exported.format(),batchId);
-        jdbc.update("UPDATE report_job SET status=?,batch_id=?,finished_at=NOW() WHERE id=?",generateOnly(job)?"GENERATED":"READY",batchId,jobId);
+        jdbc.update("UPDATE report_job SET status=?,batch_id=?,error_message=NULL,finished_at=NOW() WHERE id=?",generateOnly(job)?"GENERATED":"READY",batchId,jobId);
         return batchId;
     }
 
@@ -219,14 +227,11 @@ public class ReportGatewayService {
                     if ("WAITING".equals(current.get("status"))) precheck(id, "SYSTEM");
                     else if (!"READY".equals(current.get("status")) || current.get("batch_id") != null) return false;
                     if (!"READY".equals(job(id).get("status"))) return false;
-                    generate(id);
+                    generateLocked(id);
                     return true;
                 });
             } catch (Exception ex) {
-                jdbc.update("""
-                        UPDATE report_job SET status='FAILED',error_message=?,finished_at=NOW()
-                        WHERE id=? AND batch_id IS NULL AND status IN ('WAITING','READY')
-                        """, ex instanceof BizException ? ex.getMessage() : "任务执行失败，请检查任务配置与日志", id);
+                markGenerationFailed(id, ex, true);
             }
         }
         var outstanding = jdbc.queryForList("""
@@ -242,6 +247,14 @@ public class ReportGatewayService {
                 org.slf4j.LoggerFactory.getLogger(ReportGatewayService.class).warn("Could not send pending batch {}", batch.get("id"), ex);
             }
         }
+    }
+
+    private void markGenerationFailed(long id, Exception exception, boolean includeWaiting) {
+        jdbc.update("""
+                UPDATE report_job SET status='FAILED',error_message=?,finished_at=NOW()
+                WHERE id=? AND batch_id IS NULL AND (status='READY' OR (? AND status='WAITING'))
+                """, exception instanceof BizException ? exception.getMessage() : "任务执行失败，请检查任务配置与日志",
+                id, includeWaiting);
     }
 
     private long insertPrecheck(long job,long spec,String op){jdbc.update("INSERT INTO report_precheck(job_id,spec_id,status,started_at,operator) VALUES (?,?,'RUNNING',NOW(),?)",job,spec,op); return jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class);}

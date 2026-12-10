@@ -109,6 +109,7 @@ public class ReportService {
         // An interrupted send can have reached the receiver. REPORTING is never
         // retried automatically because the receiver may not support idempotency.
         SendResult result = sender.send(new ReportPackage(batchId, Path.of(filePath), endpoint, senderType));
+        if (result.message() == null) result = new SendResult(result.success(), "发送方未返回详情");
         if (result.success()) {
             jdbc.update("UPDATE report_batch SET status='SUCCESS',success_count=total_count,failed_count=0,reported_at=NOW(),last_error=NULL WHERE id=?", batchId);
             jdbc.update("UPDATE report_record SET status='SUCCESS',error_message=NULL WHERE batch_id=?", batchId);
