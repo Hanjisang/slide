@@ -32,7 +32,15 @@ $planBody=@{name=$tag;specId=$spec.id;frequencyType='MANUAL';periodType='PREVIOU
 $plan=Api POST /report-plans $planBody
 $endpoint=Api POST /report-endpoints @{name=$tag;endpointUrl='http://localhost:8080/fixture';enabled=$false}
 $covered = [Collections.Generic.List[object]]::new()
-function VerifyRejection($path,$body) {
+function Snapshot($readPath,$id) {
+ $data=Api GET $readPath
+ if($data -is [pscustomobject] -and $data.PSObject.Properties['items']){$data=$data.items}
+ $record=$data | Where-Object id -eq $id | Select-Object -First 1
+ if(!$record){throw "Missing snapshot $readPath/$id"}
+ $record | ConvertTo-Json -Depth 8 -Compress
+}
+function VerifyRejection($path,$body,$readPath,$id) {
+ $before=Snapshot $readPath $id
  $payload=$body | ConvertTo-Json -Depth 6
  $put=Invoke-WebRequest "$base$path" -Method Put -Headers $h -ContentType application/json -Body $payload -SkipHttpErrorCheck
  if($put.StatusCode -ne 405){throw "PUT $path was not rejected"}
@@ -40,7 +48,8 @@ function VerifyRejection($path,$body) {
  if($anonymous.StatusCode -ne 401){throw "Anonymous POST $path was not rejected"}
  $invalid=Invoke-WebRequest "$base$path" -Method Post -Headers $h -ContentType application/json -Body '{' -SkipHttpErrorCheck
  if($invalid.StatusCode -ne 400 -or ($invalid.Content | ConvertFrom-Json).code -ne 400){throw "Malformed body on $path returned HTTP $($invalid.StatusCode)"}
- $covered.Add(@{Path=$path;Body=$body})
+ if($before -cne (Snapshot $readPath $id)){throw "Rejected request changed $path"}
+ $covered.Add(@{Path=$path;Body=$body;ReadPath=$readPath;Id=$id})
 }
 function VerifyAudit($id,$operation,$detail=$null) {
  $audit=Api GET /system/operation-logs | Where-Object {
@@ -51,10 +60,7 @@ function VerifyAudit($id,$operation,$detail=$null) {
  "Audit $operation business=$id actor=$($audit.username)"
 }
 function Update($path,$list,$id,$body,$property,$expected){
- $before=@(Api GET $list|Where-Object {$_.id -eq $id})[0] | ConvertTo-Json -Depth 8 -Compress
- VerifyRejection "$path/$id" $body
- $after=@(Api GET $list|Where-Object {$_.id -eq $id})[0] | ConvertTo-Json -Depth 8 -Compress
- if($before -cne $after){throw "Rejected request changed $path/$id"}
+ VerifyRejection "$path/$id" $body $list $id
  $null=Api POST "$path/$id" $body
  $record=@(Api GET $list|Where-Object {$_.id -eq $id})[0]
  if ($record.$property -ne $expected){throw "$path/$id persisted $($record.$property), expected $expected"}
@@ -73,7 +79,7 @@ VerifyAudit $template.id '修改业务配置' 'report-templates'
 $srcBody.name="$tag-updated"
 Update /data-sources /data-sources $src.id $srcBody name "$tag-updated"
 VerifyAudit $src.id '修改数据源' $tag
-VerifyRejection "/data-sources/$($src.id)/status" @{enabled=$true}
+VerifyRejection "/data-sources/$($src.id)/status" @{enabled=$true} /data-sources $src.id
 if(Api GET /data-sources | Where-Object {$_.id -eq $src.id -and $_.enabled}){throw 'Rejected request enabled the fixture source'}
 $null=Api POST "/data-sources/$($src.id)/status" @{enabled=$true}
 if(!(Api GET /data-sources | Where-Object {$_.id -eq $src.id -and $_.enabled})){throw 'Data source status failed'}
@@ -95,12 +101,12 @@ $null=Api POST "/report-specs/$($spec.id)" @{} 400
 $patient=Api POST /medical-data/PATIENT @{sourceSystem=$tag;sourceId=$tag;patientNo=$tag;name='Synthetic';gender='M';age=151}
 $issue=@(Api GET /validation-errors|Where-Object {$_.business_id -eq $patient.id -and $_.field_name -eq 'age'})[0]
 if (!$issue){throw 'Expected quality issue'}
-VerifyRejection "/validation-errors/$($issue.id)/value" @{value=36;note='Synthetic gate'}
+VerifyRejection "/validation-errors/$($issue.id)/value" @{value=36;note='Synthetic gate'} /validation-errors $issue.id
 $null=Api POST "/validation-errors/$($issue.id)/value" @{value=36;note='Synthetic gate'}
 VerifyAudit $patient.id '修改异常数据' 'age'
 $checked=Api POST "/validation-errors/$($issue.id)/revalidate"
 if (!$checked.passed){throw 'Correction did not pass'}
-VerifyRejection "/medical-data/PATIENT/$($patient.id)" @{age=37}
+VerifyRejection "/medical-data/PATIENT/$($patient.id)" @{age=37} /medical-data/PATIENT $patient.id
 $null=Api POST "/medical-data/PATIENT/$($patient.id)" @{age=37}
 $result=@((Api GET /medical-data/PATIENT).items | Where-Object {$_.id -eq $patient.id})[0]
 if ($result.age -ne 37){throw 'Medical edit did not persist'}
@@ -117,12 +123,12 @@ $loginPassword=[guid]::NewGuid().ToString('N')
 $user=Api POST /system/users @{username=$tag;password=$loginPassword;role='VIEWER'}
 Update /system/users /system/users $user.id @{displayName='Synthetic update';role='VIEWER';enabled=$true} display_name 'Synthetic update'
 $cfg=@(Api GET /system/configs)[0]
-VerifyRejection "/system/configs/$($cfg.id)" @{configValue=$cfg.config_value;description='Synthetic review config'}
+VerifyRejection "/system/configs/$($cfg.id)" @{configValue=$cfg.config_value;description='Synthetic review config'} /system/configs $cfg.id
 $null=Api POST "/system/configs/$($cfg.id)" @{configValue=$cfg.config_value;description='Synthetic review config'}
 if (!(Api GET /system/configs | Where-Object {$_.id -eq $cfg.id -and $_.description -eq 'Synthetic review config'})){throw 'System config update did not persist'}
 'POST system config persisted description'
 $role=Api GET /system/roles | Where-Object {$_.role_code -eq 'VIEWER'} | Select-Object -First 1
-VerifyRejection "/system/roles/$($role.id)/permissions" @{permissions=@('DATA_VIEW')}
+VerifyRejection "/system/roles/$($role.id)/permissions" @{permissions=@('DATA_VIEW')} /system/roles $role.id
 $null=Api POST "/system/roles/$($role.id)/permissions" @{permissions=@('DATA_VIEW')}
 $newRole=Api GET /system/roles | Where-Object {$_.id -eq $role.id} | Select-Object -First 1
 if (@($newRole.permissions).Count -ne 1 -or $newRole.permissions[0] -ne 'DATA_VIEW'){throw 'Role permissions did not persist'}
@@ -130,7 +136,7 @@ if (@($newRole.permissions).Count -ne 1 -or $newRole.permissions[0] -ne 'DATA_VI
 $slides=@(Api GET /slides)
 if (!$slides.Count){throw 'Upload an isolated slide fixture before the route matrix'}
 $fixture=$slides[0]
-VerifyRejection "/slides/$($fixture.id)/rename" @{displayName="$tag.svs"}
+VerifyRejection "/slides/$($fixture.id)/rename" @{displayName="$tag.svs"} "/slides/$($fixture.id)" $fixture.id
 $null=Api POST "/slides/$($fixture.id)/rename" @{displayName="$tag.svs"}
 $renamed=Api GET "/slides/$($fixture.id)"
 if ($renamed.display_name -ne "$tag.svs"){throw 'Slide rename failed'}
@@ -138,6 +144,13 @@ if ($renamed.display_name -ne "$tag.svs"){throw 'Slide rename failed'}
 VerifyAudit $fixture.id '重命名切片' "$tag.svs"
 
 $viewer=Api POST /auth/login @{username=$tag;password=$loginPassword}
-$h=@{Authorization="Bearer $($viewer.token)"}
-foreach($test in $covered){$null=Api POST $test.Path $test.Body 403}
+$adminHeaders=$h
+foreach($test in $covered){
+ $before=Snapshot $test.ReadPath $test.Id
+ try {
+  $h=@{Authorization="Bearer $($viewer.token)"}
+  $null=Api POST $test.Path $test.Body 403
+ }finally{$h=$adminHeaders}
+ if($before -cne (Snapshot $test.ReadPath $test.Id)){throw "Unauthorized request changed $($test.Path)"}
+}
 "$($covered.Count) business writes rejected malformed POST (400), unauthenticated POST (401), Viewer POST (403), and PUT (405)"
