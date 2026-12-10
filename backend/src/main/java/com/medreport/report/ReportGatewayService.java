@@ -38,17 +38,20 @@ public class ReportGatewayService {
     public List<Map<String,Object>> fields(long specId){return jdbc.queryForList("SELECT * FROM report_spec_field WHERE spec_id=? ORDER BY sort_order,id",specId);}
     public long saveField(long specId, Map<String,Object> b){jdbc.update("INSERT INTO report_spec_field(spec_id,dataset_code,field_code,field_name,source_expression,data_type,required,max_length,dictionary_type,format_pattern,transform_type,default_value,sort_order,enabled) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",specId,b.getOrDefault("datasetCode","PATIENT"),req(b,"fieldCode"),req(b,"fieldName"),b.get("sourceExpression"),b.getOrDefault("dataType","STRING"),bool(b.getOrDefault("required",false))?1:0,b.get("maxLength"),b.get("dictionaryType"),b.get("formatPattern"),b.get("transformType"),b.get("defaultValue"),b.getOrDefault("sortOrder",0),bool(b.getOrDefault("enabled",true))?1:0); return jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class);}
 
-    @Transactional public long createJob(Map<String,Object> b, String trigger){
+    @Transactional public long createJob(Map<String,Object> b, String trigger, boolean canSend){
+        String mode = Objects.toString(b.get("executionMode"), "");
+        boolean only = "GENERATE_ONLY".equals(mode);
+        if (!only && !"GENERATE_AND_SEND".equals(mode)) throw new BizException("必须明确选择任务执行模式");
+        if (!only && !canSend) throw new BizException(403, "创建自动发送任务需要上报发送权限");
         long specId=num(b.get("specId")); Map<String,Object> spec=spec(specId); Long planId=b.get("planId") instanceof Number n?n.longValue():null;
         LocalDateTime scheduled=b.get("scheduledAt") instanceof String s?LocalDateTime.parse(s):LocalDateTime.now(); int priority=Math.max(1,Math.min(9,((Number)b.getOrDefault("priority",5)).intValue()));
         String no="RJ"+UUID.randomUUID().toString().replace("-","");
-        boolean only = planId != null && "GENERATE_ONLY".equals(b.get("executionMode")) && "SCHEDULE".equals(trigger);
         if ("MANUAL".equals(trigger) && (planId != null || !(b.get("caseIds") instanceof List<?> selection)
                 || selection.isEmpty() || selection.stream().anyMatch(id -> !(id instanceof Number n) || n.longValue() <= 0))) {
             throw new BizException("请选择待上报记录");
         }
-        try { jdbc.update("INSERT INTO report_job(job_no,plan_id,spec_id,trigger_type,scheduled_at,priority,execution_mode,period_start,period_end,status) VALUES (?,?,?,?,?,?,?,?,?, 'WAITING')",
-                no,planId,specId,trigger,scheduled,priority,only?"GENERATE_ONLY":"GENERATE_AND_SEND",only?b.get("periodStart"):null,only?b.get("periodEnd"):null); }
+        try { jdbc.update("INSERT INTO report_job(job_no,plan_id,spec_id,trigger_type,scheduled_at,priority,execution_mode,period_start,period_end,send_authorized,status) VALUES (?,?,?,?,?,?,?,?,?,?, 'WAITING')",
+                no,planId,specId,trigger,scheduled,priority,mode,only?b.get("periodStart"):null,only?b.get("periodEnd"):null,!only); }
         catch(org.springframework.dao.DuplicateKeyException e){
             if(planId!=null) return jdbc.queryForObject("SELECT id FROM report_job WHERE plan_id=? AND scheduled_at=? FOR UPDATE",Long.class,planId,scheduled);
             throw e;
@@ -94,7 +97,18 @@ public class ReportGatewayService {
         String status=failed>0?"BLOCKED":"PASSED"; jdbc.update("UPDATE report_precheck SET status=?,total_count=?,passed_count=?,failed_count=?,warning_count=?,finished_at=NOW() WHERE id=?",status,total,Math.max(0,total-failed),failed,warn,pc); jdbc.update("UPDATE report_job SET status=? WHERE id=?",failed>0?"BLOCKED":"READY",jobId); if(failed>0) alerts.emit("REPORT_PRECHECK_BLOCKED","WARNING","REPORT_JOB",jobId,"上报预审核未通过，共"+failed+"项失败"); return pc;
     }
     @Transactional public long rerun(long precheckId,String operator){long jobId=jdbc.queryForObject("SELECT job_id FROM report_precheck WHERE id=?",Long.class,precheckId); return precheck(jobId,operator);}
-    public void overrideIssue(long issueId,Map<String,Object> b,String operator){Map<String,Object> i=one("SELECT * FROM report_precheck_issue WHERE id=?",issueId,"问题不存在"); if(!"REPORT_PRECHECK_OVERRIDE".equals(String.valueOf(b.get("permission")))) throw new BizException("缺少 REPORT_PRECHECK_OVERRIDE 权限"); jdbc.update("UPDATE report_precheck_issue SET status='IGNORED',handled_by=?,handled_at=NOW() WHERE id=?",operator,issueId); jdbc.update("INSERT INTO report_data_override(job_id,batch_id,business_type,business_id,dataset_code,field_path,old_value,new_value,reason,operator) VALUES ((SELECT job_id FROM report_precheck WHERE id=?),NULL,?,?,?,?,?,?,?,?)",i.get("precheck_id"),i.get("business_type"),i.get("business_id"),i.get("dataset_code"),i.get("field_code"),String.valueOf(i.get("current_value")),b.get("newValue"),b.get("reason"),operator);}
+    @Transactional
+    public void overrideIssue(long precheckId,long issueId,Map<String,Object> b,String operator){
+        var rows=jdbc.queryForList("SELECT * FROM report_precheck_issue WHERE precheck_id=? AND id=? FOR UPDATE",precheckId,issueId);
+        if(rows.isEmpty()) throw new BizException("预审核问题不存在");
+        var issue=rows.getFirst();
+        jdbc.update("UPDATE report_precheck_issue SET status='IGNORED',handled_by=?,handled_at=NOW() WHERE precheck_id=? AND id=?",operator,precheckId,issueId);
+        jdbc.update("""
+                INSERT INTO report_data_override(job_id,batch_id,business_type,business_id,dataset_code,field_path,old_value,new_value,reason,operator)
+                VALUES ((SELECT job_id FROM report_precheck WHERE id=?),NULL,?,?,?,?,?,?,?,?)
+                """,precheckId,issue.get("business_type"),issue.get("business_id"),issue.get("dataset_code"),
+                issue.get("field_code"),issue.get("current_value"),b.get("newValue"),b.get("reason"),operator);
+    }
 
     @Transactional
     public long generate(long jobId) {
@@ -176,7 +190,7 @@ public class ReportGatewayService {
                     generate(id);
                     return true;
                 });
-                if (Boolean.TRUE.equals(generated) && !generateOnly(row)) send(id);
+                if (Boolean.TRUE.equals(generated) && !generateOnly(row) && bool(row.get("send_authorized"))) send(id);
             } catch (Exception ex) {
                 jdbc.update("""
                         UPDATE report_job SET status='FAILED',error_message=?,finished_at=NOW()
@@ -189,12 +203,12 @@ public class ReportGatewayService {
     private long insertPrecheck(long job,long spec,String op){jdbc.update("INSERT INTO report_precheck(job_id,spec_id,status,started_at,operator) VALUES (?,?,'RUNNING',NOW(),?)",job,spec,op); return jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class);}
     private void issue(long pc,Object bt,Object bid,String field,Object val,String msg,Object suggestion,String sev){jdbc.update("INSERT INTO report_precheck_issue(precheck_id,business_type,business_id,field_code,current_value,error_message,suggestion,severity) VALUES (?,?,?,?,?,?,?,?)",pc,bt,bid,field,val==null?null:String.valueOf(val),msg,suggestion,sev);}
     private boolean generateOnly(Map<String,Object> job) {
-        return "GENERATE_ONLY".equals(job.get("execution_mode"));
+        return !"GENERATE_AND_SEND".equals(job.get("execution_mode")) || !bool(job.get("send_authorized"));
     }
 
     private List<Map<String,Object>> extract(Map<String,Object> job, Map<String,Object> spec, List<Long> ids) {
         String type = String.valueOf(spec.get("business_type"));
-        if (!generateOnly(job)) {
+        if (!generateOnly(job) || "MANUAL".equals(job.get("trigger_type"))) {
             if (ids.isEmpty() && job.get("plan_id") == null) throw new BizException("任务未指定上报范围");
             return builder.build(type, ids);
         }

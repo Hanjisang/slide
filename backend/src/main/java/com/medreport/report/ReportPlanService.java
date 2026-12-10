@@ -112,11 +112,11 @@ public class ReportPlanService {
             default -> end.minusMonths(1);
         };
         return gateway.createJob(Map.of("specId",plan.get("spec_id"),"planId",id(plan),"priority",plan.get("priority"),
-                "executionMode","GENERATE_ONLY","scheduledAt",end.toString(),"periodStart",start,"periodEnd",end), "SCHEDULE");
+                "executionMode","GENERATE_ONLY","scheduledAt",end.toString(),"periodStart",start,"periodEnd",end), "SCHEDULE", false);
     }
 
     private long execute(Map<String,Object> plan){
-        if(plan.get("spec_id")!=null){Map<String,Object> b=new java.util.HashMap<>();b.put("specId",plan.get("spec_id"));b.put("planId",plan.get("id"));b.put("scheduledAt",LocalDateTime.now().toString());b.put("priority",plan.getOrDefault("priority",5));long job=gateway.createJob(b,"SCHEDULE");gateway.precheck(job,"SYSTEM");if("READY".equals(gateway.job(job).get("status"))){gateway.generate(job);gateway.send(job);}advance(plan);return job;}
+        if(plan.get("spec_id")!=null){Map<String,Object> b=new java.util.HashMap<>();b.put("specId",plan.get("spec_id"));b.put("executionMode","GENERATE_AND_SEND");b.put("planId",plan.get("id"));b.put("scheduledAt",LocalDateTime.now().toString());b.put("priority",plan.getOrDefault("priority",5));long job=gateway.createJob(b,"SCHEDULE",true);gateway.precheck(job,"SYSTEM");if("READY".equals(gateway.job(job).get("status"))){gateway.generate(job);gateway.send(job);}advance(plan);return job;}
         long batchId=reports.generate(null,null,null,null,List.of(),((Number)plan.get("template_id")).longValue());
         reports.send(batchId,false);advance(plan);return batchId;
     }

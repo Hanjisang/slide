@@ -78,6 +78,7 @@ public class DatabaseUpgradeService implements ApplicationRunner {
         upgrades.forEach((table, columns) -> columns.forEach((column, definition) -> addColumn(table, column, definition)));
         createV04Tables();
         addColumn("report_job", "execution_mode", "VARCHAR(24) NOT NULL DEFAULT 'GENERATE_AND_SEND'");
+        addColumn("report_job", "send_authorized", "TINYINT NOT NULL DEFAULT 0");
         addColumn("report_job", "period_start", "DATETIME");
         addColumn("report_job", "period_end", "DATETIME");
         if (jdbc.queryForObject("""

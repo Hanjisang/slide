@@ -63,7 +63,7 @@ async function load() {
 function openJob() { jobForm.specId = specs.value.find((x) => x.enabled)?.id; jobForm.scheduledAt = ''; jobForm.priority = 5; jobDialog.value = true }
 async function createJob() {
   if (!jobForm.specId) { ElMessage.warning('请先选择上报平台规范'); return }
-  const job: any = await api.post('/report-jobs', { specId: jobForm.specId, caseIds: selectedCases.value.map((x) => x.id), priority: Number(jobForm.priority), scheduledAt: jobForm.scheduledAt || undefined })
+  const job: any = await api.post('/report-jobs', { executionMode: 'GENERATE_ONLY', specId: jobForm.specId, caseIds: selectedCases.value.map((x) => x.id), priority: Number(jobForm.priority), scheduledAt: jobForm.scheduledAt || undefined })
   const precheck: any = await api.post('/report-jobs/' + job.id + '/precheck')
   jobDialog.value = false
   ElMessage.info('上报任务已创建，预审核编号 ' + precheck.id)

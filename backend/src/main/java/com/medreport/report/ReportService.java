@@ -81,6 +81,11 @@ public class ReportService {
     public SendResult send(long batchId, boolean manual) {
         Map<String, Object> batch = find(batchId);
         if ("NONE".equals(batch.get("sender_type"))) throw new BizException("仅生成文件的批次不能发送");
+        if (batch.get("report_job_id") != null && jdbc.queryForObject("""
+                SELECT COUNT(*) FROM report_job WHERE id=? AND execution_mode='GENERATE_AND_SEND' AND send_authorized=1
+                """, Integer.class, batch.get("report_job_id")) != 1) {
+            throw new BizException(403, "上报任务无有效发送授权");
+        }
         String status = String.valueOf(batch.get("status"));
         if (!Set.of("READY", "FAILED").contains(status)) throw new BizException("当前批次状态不允许上报");
         if (batch.get("report_job_id") != null && !"PASSED".equals(String.valueOf(batch.get("precheck_status")))) {

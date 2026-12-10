@@ -239,7 +239,8 @@ CREATE TABLE IF NOT EXISTS report_job (
   trigger_type VARCHAR(30) NOT NULL, scheduled_at DATETIME NOT NULL, priority INT NOT NULL DEFAULT 5,
   status VARCHAR(30) NOT NULL DEFAULT 'WAITING', started_at DATETIME, finished_at DATETIME, batch_id BIGINT,
   attempt_count INT NOT NULL DEFAULT 0, result_message VARCHAR(1000), error_message VARCHAR(1000),
-  execution_mode VARCHAR(24) NOT NULL DEFAULT 'GENERATE_AND_SEND', period_start DATETIME, period_end DATETIME,
+  execution_mode VARCHAR(24) NOT NULL DEFAULT 'GENERATE_AND_SEND', send_authorized TINYINT NOT NULL DEFAULT 0,
+  period_start DATETIME, period_end DATETIME,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uk_report_job_schedule(plan_id,scheduled_at), KEY idx_report_job_queue(status,priority,scheduled_at)
 );
