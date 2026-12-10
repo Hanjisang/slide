@@ -1,8 +1,11 @@
 
 # Pass a token from the isolated review deployment. Do not use this against a deployed hospital.
-param([Parameter(Mandatory)][string]$Token)
+param(
+    [Parameter(Mandatory)][string]$Token,
+    [ValidatePattern('^http://127\.0\.0\.1:[0-9]+$')][string]$BaseUrl = 'http://127.0.0.1:28585'
+)
 $ErrorActionPreference = 'Stop'
-$base='http://127.0.0.1:28585/api'
+$base="$BaseUrl/api"
 $h=@{Authorization="Bearer $Token"}
 function Api($method,$path,$body=$null,$code=0) {
  $p=@{Uri="$base$path";Method=$method;Headers=$h;TimeoutSec=20;SkipHttpErrorCheck=$true}
