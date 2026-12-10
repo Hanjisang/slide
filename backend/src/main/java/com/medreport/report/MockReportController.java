@@ -22,7 +22,7 @@ public class MockReportController {
     @GetMapping("/mode")
     public ApiResponse<Map<String, Object>> mode() { return ApiResponse.ok(Map.of("fail", failMode.get())); }
 
-    @PutMapping("/mode")
+    @PostMapping("/mode")
     public ApiResponse<Map<String, Object>> mode(@RequestBody Map<String, Object> body) {
         failMode.set(Boolean.TRUE.equals(body.get("fail")));
         return mode();

@@ -21,7 +21,7 @@ async function reparse(row:any){try{const result:any=await api.post(`/slides/${r
 function openArchive(row:any){current.value=row;archiveForm.targetStorageId=targets.value.find(x=>x.storage_class==='ARCHIVE')?.id;archiveForm.note='';archiveDialog.value=true}
 async function archive(){await api.post(`/slides/${current.value.id}/archive`,archiveForm);archiveDialog.value=false;ElMessage.success('真实归档与 MD5 校验完成');load()}
 function openRename(row:any){current.value=row;renameName.value=row.display_name||row.file_name;renameDialog.value=true}
-async function rename(){await api.put(`/slides/${current.value.id}/rename`,{displayName:renameName.value});renameDialog.value=false;ElMessage.success('展示名称已更新');load()}
+async function rename(){await api.post(`/slides/${current.value.id}/rename`,{displayName:renameName.value});renameDialog.value=false;ElMessage.success('展示名称已更新');load()}
 async function remove(row:any){await ElMessageBox.confirm('切片将被逻辑删除，原始对象不会立即物理删除。','确认删除',{type:'warning'});await api.delete(`/slides/${row.id}`);ElMessage.success('切片已逻辑删除');load()}
 async function download(row:any){const blob:Blob=await api.get(`/slides/${row.id}/download`,{responseType:'blob'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=row.display_name||row.file_name;a.click();URL.revokeObjectURL(url)}
 async function openViewer(row:any){if(!['READY','ARCHIVED'].includes(row.status)){ElMessage.warning(row.error_message||`当前切片状态为 ${row.status}，请先重新解析`);return}current.value=await api.get(`/slides/${row.id}`);viewerDialog.value=true;await nextTick();initViewer()}

@@ -33,7 +33,7 @@ public class PathologyNumberRuleController {
         return ApiResponse.ok(find(jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class)));
     }
 
-    @PutMapping("/{id}")
+    @PostMapping("/{id}")
     public ApiResponse<Map<String, Object>> update(@PathVariable long id, @RequestBody Map<String, Object> body) {
         Map<String, Object> data = validate(body);
         int count = jdbc.update("UPDATE pathology_no_rule SET name=?,business_type=?,prefix=?,year_format=?,`separator`=?,sequence_digits=?,start_sequence=?,enabled=? WHERE id=?",

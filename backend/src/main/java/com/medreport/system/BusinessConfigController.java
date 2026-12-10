@@ -36,7 +36,7 @@ public class BusinessConfigController {
         return ApiResponse.ok(Map.of("id", jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class)));
     }
 
-    @PutMapping("/{name}/{id}")
+    @PostMapping("/{name}/{id}")
     public ApiResponse<Void> update(@PathVariable String name, @PathVariable long id, @RequestBody Map<String, Object> body, HttpServletRequest request) {
         Resource resource = resource(name); Map<String, Object> data = sanitize(body, resource.fields()); List<String> fields = new ArrayList<>(data.keySet());
         Object[] args = Arrays.copyOf(fields.stream().map(data::get).toArray(), fields.size()+1); args[fields.size()] = id;

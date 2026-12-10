@@ -41,7 +41,7 @@ public class ValidationController {
         return ApiResponse.ok(filter.isBlank() ? jdbc.queryForList(sql) : jdbc.queryForList(sql, status));
     }
 
-    @RequestMapping(path = "/{id}/value", method = {RequestMethod.POST, RequestMethod.PUT})
+    @PostMapping("/{id}/value")
     @RequirePermission("QUALITY_MANAGE")
     @Transactional
     public ApiResponse<Void> correct(@PathVariable long id, @RequestBody Map<String, Object> body, HttpServletRequest request) {
@@ -52,7 +52,7 @@ public class ValidationController {
             throw new BizException("请提供有效的修改值");
         }
         String note = body.get("note") instanceof String value ? value.trim() : "";
-        if ((note.isEmpty() && "POST".equals(request.getMethod())) || note.length() > 500) {
+        if (note.isEmpty() || note.length() > 500) {
             throw new BizException("请填写修改原因（最多 500 字）");
         }
         String businessType = String.valueOf(error.get("business_type"));

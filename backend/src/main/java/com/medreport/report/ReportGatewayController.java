@@ -15,7 +15,7 @@ public class ReportGatewayController {
     public ReportGatewayController(ReportGatewayService gateway, JdbcTemplate jdbc){this.gateway=gateway;this.jdbc=jdbc;}
     @GetMapping public ApiResponse<List<Map<String,Object>>> list(){return ApiResponse.ok(gateway.specs());}
     @PostMapping public ApiResponse<Map<String,Object>> create(@RequestBody Map<String,Object> b){long id=gateway.saveSpec(b,null);return ApiResponse.ok(gateway.spec(id));}
-    @PutMapping("/{id}") public ApiResponse<Map<String,Object>> update(@PathVariable long id,@RequestBody Map<String,Object> b){gateway.saveSpec(b,id);return ApiResponse.ok(gateway.spec(id));}
+    @PostMapping("/{id}") public ApiResponse<Map<String,Object>> update(@PathVariable long id,@RequestBody Map<String,Object> b){gateway.saveSpec(b,id);return ApiResponse.ok(gateway.spec(id));}
     @GetMapping("/{id}/fields") public ApiResponse<List<Map<String,Object>>> fields(@PathVariable long id){return ApiResponse.ok(gateway.fields(id));}
     @PostMapping("/{id}/fields") public ApiResponse<Map<String,Object>> field(@PathVariable long id,@RequestBody Map<String,Object>b){long f=gateway.saveField(id,b);return ApiResponse.ok(Map.of("id",f));}
 }

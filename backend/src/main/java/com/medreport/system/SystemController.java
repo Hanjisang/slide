@@ -79,7 +79,7 @@ public class SystemController {
         return ApiResponse.ok(Map.of("id", jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class)));
     }
 
-    @PutMapping("/users/{id}")
+    @PostMapping("/users/{id}")
     @RequirePermission("USER_MANAGE")
     public ApiResponse<Void> updateUser(@PathVariable long id, @RequestBody Map<String, Object> body) {
         String password = body.get("password") == null ? "" : String.valueOf(body.get("password")); requireRole(String.valueOf(body.get("role")));
@@ -94,7 +94,7 @@ public class SystemController {
     @RequirePermission("SYSTEM_CONFIG")
     public ApiResponse<List<Map<String, Object>>> configs() { return ApiResponse.ok(configMapper.listAll()); }
 
-    @PutMapping("/configs/{id}")
+    @PostMapping("/configs/{id}")
     @RequirePermission("SYSTEM_CONFIG")
     public ApiResponse<Void> config(@PathVariable long id, @RequestBody Map<String, Object> body) {
         jdbc.update("UPDATE system_config SET config_value=?,description=? WHERE id=?", body.get("configValue"), body.get("description"), id);
@@ -128,7 +128,7 @@ public class SystemController {
     @RequirePermission("USER_MANAGE")
     public ApiResponse<List<Map<String,Object>>> permissions(){return ApiResponse.ok(jdbc.queryForList("SELECT * FROM sys_permission ORDER BY permission_code"));}
 
-    @PutMapping("/roles/{id}/permissions")
+    @PostMapping("/roles/{id}/permissions")
     @RequirePermission("USER_MANAGE")
     public ApiResponse<Void> rolePermissions(@PathVariable long id,@RequestBody Map<String,Object> body){
         jdbc.update("DELETE FROM sys_role_permission WHERE role_id=?",id);

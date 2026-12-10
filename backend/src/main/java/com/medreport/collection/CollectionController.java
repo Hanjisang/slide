@@ -39,7 +39,7 @@ public class CollectionController {
         return ApiResponse.ok(Map.of("id", jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class)));
     }
 
-    @PutMapping("/collect-tasks/{id}")
+    @PostMapping("/collect-tasks/{id}")
     @RequirePermission("DATA_EDIT")
     public ApiResponse<Void> update(@PathVariable long id, @RequestBody Map<String, Object> body) {
         int count = jdbc.update("""

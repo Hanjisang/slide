@@ -28,7 +28,7 @@ public class StorageTargetController {
         long id = targets.save(null, body); return ApiResponse.ok(Map.of("id", id));
     }
 
-    @PutMapping("/{id}")
+    @PostMapping("/{id}")
     @RequirePermission("SYSTEM_CONFIG")
     public ApiResponse<Void> update(@PathVariable long id, @RequestBody Map<String, Object> body) {
         targets.save(id, body); return ApiResponse.ok();

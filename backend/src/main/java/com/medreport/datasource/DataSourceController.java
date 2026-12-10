@@ -51,7 +51,7 @@ public class DataSourceController {
         return ApiResponse.ok(Map.of("id", id));
     }
 
-    @PutMapping("/{id}")
+    @PostMapping("/{id}")
     @RequirePermission("DATA_EDIT")
     public ApiResponse<Void> update(@PathVariable long id, @RequestBody Map<String, Object> body, HttpServletRequest request) {
         require(body, "name", "code", "connectorType", "systemType");
@@ -67,7 +67,7 @@ public class DataSourceController {
         return ApiResponse.ok();
     }
 
-    @PutMapping("/{id}/status")
+    @PostMapping("/{id}/status")
     @RequirePermission("DATA_EDIT")
     public ApiResponse<Void> status(@PathVariable long id, @RequestBody Map<String, Object> body) {
         jdbc.update("UPDATE data_source_config SET enabled=? WHERE id=?", bool(body.get("enabled")), id);

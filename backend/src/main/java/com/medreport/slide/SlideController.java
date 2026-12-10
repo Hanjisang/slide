@@ -59,7 +59,7 @@ public class SlideController {
         return ApiResponse.ok(archives.archive(id,target,data.get("note")==null?null:String.valueOf(data.get("note")),request));
     }
 
-    @PutMapping("/{id}/rename")
+    @PostMapping("/{id}/rename")
     @RequirePermission("SLIDE_RENAME")
     public ApiResponse<Void> rename(@PathVariable long id,@RequestBody Map<String,Object> body,HttpServletRequest request) {
         files.rename(id,String.valueOf(body.getOrDefault("displayName","")));

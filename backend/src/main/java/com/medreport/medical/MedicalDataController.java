@@ -37,7 +37,7 @@ public class MedicalDataController {
         return ApiResponse.ok(Map.of("id", id));
     }
 
-    @RequestMapping(path = "/{type}/{id}", method = {RequestMethod.POST, RequestMethod.PUT})
+    @PostMapping("/{type}/{id}")
     @RequirePermission("DATA_EDIT")
     @Transactional
     public ApiResponse<Void> update(@PathVariable String type, @PathVariable long id, @RequestBody Map<String, Object> body) {

@@ -53,7 +53,7 @@ public class GovernanceController {
         return ApiResponse.ok(Map.of("id", id));
     }
 
-    @PutMapping("/{resourceName}/{id}")
+    @PostMapping("/{resourceName}/{id}")
     @RequirePermission({"QUALITY_MANAGE","DICT_MANAGE"})
     public ApiResponse<Void> update(@PathVariable String resourceName, @PathVariable long id, @RequestBody Map<String, Object> body, HttpServletRequest request) {
         Resource resource = resource(resourceName);
