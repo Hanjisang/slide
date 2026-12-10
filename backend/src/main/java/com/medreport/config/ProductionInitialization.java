@@ -29,7 +29,8 @@ class ProductionInitialization implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        if (!environment.acceptsProfiles(Profiles.of("demo"))) {
+        if (!environment.acceptsProfiles(Profiles.of("demo")) && !args.containsOption("migrate-storage-target")
+                && !args.containsOption("relocate-file-target")) {
             var knownAccounts = jdbc.queryForList("SELECT id,username,password_hash FROM sys_user WHERE enabled=1 AND username IN ('admin','operator','viewer')");
             var bcrypt = new BCryptPasswordEncoder();
             for (var account : knownAccounts) {

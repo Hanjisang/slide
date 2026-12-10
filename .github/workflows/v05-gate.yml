@@ -34,7 +34,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libopenslide0
           python -m pip install -r requirements-test.txt
-          python -m pytest
+          SLIDE_CACHE_DIR="$RUNNER_TEMP/slide-cache" python -m pytest
         working-directory: slide-worker
       - name: Check Compose and application HTTP methods
         shell: pwsh
