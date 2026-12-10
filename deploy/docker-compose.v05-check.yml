@@ -1,0 +1,21 @@
+services:
+  mysql:
+    ports: !reset []
+  minio:
+    ports: !reset []
+  slide-worker:
+    image: medical-report-mvp-slide-worker:20260922-1452
+    ports: !reset []
+  go-parser:
+    image: medical-report-mvp-go-parser:20260922-1452
+  go-parser-vendor:
+    image: medical-report-mvp-go-parser-vendor:20260922-1452
+  backend:
+    image: medical-report-mvp-backend:0.5.0-put-check
+    ports: !override
+      - "127.0.0.1:28085:8080"
+  frontend:
+    image: medical-report-mvp-frontend:0.5.0-put-check
+  nginx:
+    ports: !override
+      - "127.0.0.1:28088:80"
