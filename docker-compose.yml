@@ -117,6 +117,7 @@ services:
       SLIDE_CACHE_DIR: /data/slides
       SLIDE_INGRESS_DIR: /data/slide-ingress
       STORAGE_ROOT: /data/storage
+      INSTITUTION_CODE: ${INSTITUTION_CODE:-DEMO}
       MOCK_SOURCE_JDBC_URL: jdbc:mysql://mysql:3306/mock_hospital?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
       MOCK_REPORT_URL: http://backend:8080/api/mock-report/receive
       REPORT_DIR: /data/reports

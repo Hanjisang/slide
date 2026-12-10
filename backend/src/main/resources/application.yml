@@ -25,6 +25,7 @@ mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
 app:
+  institution-code: ${INSTITUTION_CODE:DEMO}
   secret: ${APP_SECRET:change-this-demo-secret-before-production}
   minio:
     endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
