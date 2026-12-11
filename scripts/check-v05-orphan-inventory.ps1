@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^slide-v05-review[0-9]+$')][string]$Project,
     [switch]$IncludeSendTemp,
+    [switch]$IncludeStorageParts,
     [switch]$Quarantine,
     [string]$Confirmation
 )
@@ -40,9 +41,11 @@ foreach ($volume in $volumes) {
         $rel=$path.Substring('/files/'.Length)
         $isReport=$volume -eq 'report_data'
         $isTemp=$volume -eq 'acceptance_tmp'
+        $isStoragePart=$IncludeStorageParts -and !$isReport -and !$isTemp -and
+            $rel -cmatch '^[0-9]+/(?:[^/\\\r\n]+/)*\.upload-[0-9]+\.part$'
         if ($isReport -and $rel -cnotmatch '^RP[0-9a-f]{32}/[A-Za-z0-9_.-]+$') { continue }
         if ($isTemp -and $rel -cnotmatch '^medreport-send-[0-9]+/[^/\\\r\n]+$') { continue }
-        if (!$isReport -and !$isTemp -and $rel -cnotmatch '^[0-9]+/files/report/[0-9]+/[A-Za-z0-9_.-]+$') { continue }
+        if (!$isReport -and !$isTemp -and !$isStoragePart -and $rel -cnotmatch '^[0-9]+/files/report/[0-9]+/[A-Za-z0-9_.-]+$') { continue }
         $prefix=if($isReport){'R'}elseif($isTemp){'T'}else{'S'}
         if ($known.Contains("$prefix`t$rel")) { continue }
         $action='inventory'

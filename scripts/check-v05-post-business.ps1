@@ -7,6 +7,18 @@ param(
 $ErrorActionPreference = 'Stop'
 $base="$BaseUrl/api"
 $h=@{Authorization="Bearer $Token"}
+$auditOperations=@{
+ '/data-sources/{id}/status'=@('修改数据源状态','数据源管理','enabled=true')
+ '/collect-tasks/{id}'=@('修改采集任务','数据源管理','任务配置已保存, enabled=false')
+ '/medical-data/PATIENT/{id}'=@('修改医疗数据','医疗数据','类型=PATIENT, 已重新校验')
+ '/report-specs/{id}'=@('修改上报规范','数据上报','规范配置已保存, enabled=')
+ '/report-endpoints/{id}'=@('修改上报接收端','数据上报','enabled=false, TLS校验=true, 凭据状态=READY')
+ '/storage-targets/{id}'=@('修改存储目标','文件管理','等级=TEST, 挂载=LEGACY, enabled=true')
+ '/pathology-number-rules/{id}'=@('修改病理号规则','数字切片','流水号位数=6, enabled=0')
+ '/system/users/{id}'=@('修改系统用户','系统管理','角色=OPERATOR -> VIEWER, enabled=false -> true, 密码已重置=true')
+ '/system/configs/{id}'=@('修改系统配置','系统管理','配置值及说明已保存')
+ '/system/roles/{id}/permissions'=@('修改角色权限','系统管理','新增=')
+}
 function Api($method,$path,$body=$null,$code=0) {
  $p=@{Uri="$base$path";Method=$method;Headers=$h;TimeoutSec=20;SkipHttpErrorCheck=$true}
  if($null -ne $body){$p.Body=$body|ConvertTo-Json -Depth 6;$p.ContentType='application/json'}
@@ -32,6 +44,7 @@ $planBody=@{name=$tag;specId=$spec.id;frequencyType='MANUAL';periodType='PREVIOU
 $plan=Api POST /report-plans $planBody
 $endpoint=Api POST /report-endpoints @{name=$tag;endpointUrl='http://localhost:8080/fixture';enabled=$false}
 $covered = [Collections.Generic.List[object]]::new()
+$auditCursor=[long]((Api GET /system/operation-logs | Select-Object -First 1).id)
 function Snapshot($readPath,$id) {
  $data=Api GET $readPath
  if($data -is [pscustomobject] -and $data.PSObject.Properties['items']){$data=$data.items}
@@ -49,7 +62,8 @@ function VerifyRejection($path,$body,$readPath,$id) {
  $invalid=Invoke-WebRequest "$base$path" -Method Post -Headers $h -ContentType application/json -Body '{' -SkipHttpErrorCheck
  if($invalid.StatusCode -ne 400 -or ($invalid.Content | ConvertFrom-Json).code -ne 400){throw "Malformed body on $path returned HTTP $($invalid.StatusCode)"}
  if($before -cne (Snapshot $readPath $id)){throw "Rejected request changed $path"}
- $covered.Add(@{Path=$path;Body=$body;ReadPath=$readPath;Id=$id})
+ $shape=$path -replace '/\d+(?=/|$)','/{id}'
+ $covered.Add(@{Path=$path;Body=$body;ReadPath=$readPath;Id=$id;Audit=$auditOperations[$shape]})
 }
 function VerifyAudit($id,$operation,$detail=$null) {
  $audit=Api GET /system/operation-logs | Where-Object {
@@ -120,8 +134,9 @@ $number=Api POST /pathology-number-rules $ruleBody
 $ruleBody.prefix='Y'
 Update /pathology-number-rules /pathology-number-rules $number.id $ruleBody prefix Y
 $loginPassword=[guid]::NewGuid().ToString('N')
-$user=Api POST /system/users @{username=$tag;password=$loginPassword;role='VIEWER'}
-Update /system/users /system/users $user.id @{displayName='Synthetic update';role='VIEWER';enabled=$true} display_name 'Synthetic update'
+$user=Api POST /system/users @{username=$tag;password=$loginPassword;role='OPERATOR'}
+$null=Api POST "/system/users/$($user.id)" @{displayName='Synthetic disabled';role='OPERATOR';enabled=$false}
+Update /system/users /system/users $user.id @{displayName='Synthetic update';role='VIEWER';enabled=$true;password=$loginPassword;operator='untrusted-fixture'} display_name 'Synthetic update'
 $cfg=@(Api GET /system/configs)[0]
 VerifyRejection "/system/configs/$($cfg.id)" @{configValue=$cfg.config_value;description='Synthetic review config'} /system/configs $cfg.id
 $null=Api POST "/system/configs/$($cfg.id)" @{configValue=$cfg.config_value;description='Synthetic review config'}
@@ -133,6 +148,9 @@ $null=Api POST "/system/roles/$($role.id)/permissions" @{permissions=@('DATA_VIE
 $newRole=Api GET /system/roles | Where-Object {$_.id -eq $role.id} | Select-Object -First 1
 if (@($newRole.permissions).Count -ne 1 -or $newRole.permissions[0] -ne 'DATA_VIEW'){throw 'Role permissions did not persist'}
 'POST system role permissions persisted exact list'
+$addedPermissions=@($newRole.permissions | Where-Object { $_ -notin $role.permissions })
+$removedPermissions=@($role.permissions | Where-Object { $_ -notin $newRole.permissions })
+$roleSummary="新增=[$($addedPermissions -join ', ')], 移除=[$($removedPermissions -join ', ')]"
 $slides=@(Api GET /slides)
 if (!$slides.Count){throw 'Upload an isolated slide fixture before the route matrix'}
 $fixture=$slides[0]
@@ -152,5 +170,21 @@ foreach($test in $covered){
   $null=Api POST $test.Path $test.Body 403
  }finally{$h=$adminHeaders}
  if($before -cne (Snapshot $test.ReadPath $test.Id)){throw "Unauthorized request changed $($test.Path)"}
+}
+$logs=@(Api GET /system/operation-logs | Where-Object { $_.id -gt $auditCursor -and $_.result -eq 'SUCCESS' })
+foreach($test in $covered | Where-Object Audit){
+ $op,$module,$summary=$test.Audit
+ $matches=@($logs | Where-Object {
+    $_.operation -eq $op -and $_.business_id -eq [string]$test.Id -and
+       !($op -eq '修改系统用户' -and $_.detail -eq '角色=OPERATOR -> OPERATOR, enabled=true -> false, 密码已重置=false')
+ })
+ if($matches.Count -ne 1){throw "Expected exactly one successful audit for $($test.Path), got $($matches.Count)"}
+ $event=$matches[0]
+ if($event.username -ne 'admin' -or $event.module -ne $module -or !$event.created_at -or
+    !$event.detail.StartsWith($summary) -or $event.detail.Contains($loginPassword) -or $event.detail.Contains('untrusted-fixture')){
+   throw "Incorrect or sensitive audit for $($test.Path)"
+ }
+ if($op -eq '修改角色权限' -and $event.detail -cne $roleSummary){throw 'Role audit differs from persisted permission delta'}
+ "Audit $op business=$($test.Id), actor=$($event.username), summary=$($event.detail)"
 }
 "$($covered.Count) business writes rejected malformed POST (400), unauthenticated POST (401), Viewer POST (403), and PUT (405)"
