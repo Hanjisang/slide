@@ -24,6 +24,8 @@ public class CollectionService {
     private final SecretCipher cipher;
     @org.springframework.beans.factory.annotation.Autowired
     private com.medreport.security.CredentialChecks credentialChecks;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.medreport.governance.DiagnosisCleaning cleaning;
     private final MappingEngine mappingEngine;
     private final MedicalDataService medicalData;
     private final ValidationService validation;
@@ -58,8 +60,15 @@ public class CollectionService {
         String sql = String.valueOf(task.get("execution_content")).trim();
         validateSelect(sql);
         LocalDateTime started = LocalDateTime.now();
-        jdbc.update("INSERT INTO collect_log(task_id,started_at,status) VALUES (?,?,?)", taskId, Timestamp.valueOf(started), "RUNNING");
-        long logId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        var keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
+        jdbc.update(c -> {
+            var insert = c.prepareStatement("INSERT INTO collect_log(task_id,started_at,status) VALUES (?,?,'RUNNING')",Statement.RETURN_GENERATED_KEYS);
+            insert.setLong(1,taskId);
+            insert.setTimestamp(2,Timestamp.valueOf(started));
+            return insert;
+        },keys);
+        long logId = keys.getKey().longValue();
+        boolean retryWatermark = false;
         int success = 0, failed = 0;
         String error = null;
         LocalDateTime watermark = asLocalDateTime(task.get("last_sync_time"), LocalDateTime.of(1970,1,1,0,0));
@@ -74,14 +83,23 @@ public class CollectionService {
                     Map<String, Object> row = new LinkedHashMap<>();
                     for (int i = 1; i <= meta.getColumnCount(); i++) row.put(meta.getColumnLabel(i).toLowerCase(Locale.ROOT), resultSet.getObject(i));
                     try {
+                        if ("DIAGNOSIS".equalsIgnoreCase(task.get("business_type").toString())) {
+                            String outcome=cleaning.process(source.get("code").toString(),source.get("system_type").toString(),logId,row,null);
+                            if (Set.of("PENDING","INVALID").contains(outcome)) {
+                                failed++;
+                                error="存在待处理的诊断记录，请查看清洗结果";
+                            } else success++;
+                        } else {
                         Map<String, Object> transformed = mappingEngine.transform(String.valueOf(task.get("business_type")), String.valueOf(source.get("system_type")), row);
                         transformed.put("source_system", source.get("system_type"));
                         long id = medicalData.upsert(String.valueOf(task.get("business_type")), transformed);
                         validation.validate(String.valueOf(task.get("business_type")), id);
                         success++;
+                        }
                     } catch (Exception rowError) {
+                        retryWatermark=true;
                         failed++;
-                        error = rowError.getMessage();
+                        error = "记录处理失败，保留增量水位供重试";
                     }
                     Object marker = row.get(String.valueOf(task.get("incremental_field")).toLowerCase(Locale.ROOT));
                     LocalDateTime markerTime = asLocalDateTime(marker, null);
@@ -89,7 +107,7 @@ public class CollectionService {
                 }
             }
             LocalDateTime nextRun = LocalDateTime.now().plusSeconds(parseInterval(String.valueOf(task.get("execution_expression"))));
-            jdbc.update("UPDATE collect_task SET last_sync_time=?,next_run_time=? WHERE id=?", Timestamp.valueOf(maxWatermark), Timestamp.valueOf(nextRun), taskId);
+            jdbc.update("UPDATE collect_task SET last_sync_time=?,next_run_time=? WHERE id=?", Timestamp.valueOf(retryWatermark ? watermark : maxWatermark), Timestamp.valueOf(nextRun), taskId);
             jdbc.update("UPDATE collect_log SET ended_at=NOW(),success_count=?,failed_count=?,status=?,error_message=? WHERE id=?",
                     success, failed, failed == 0 ? "SUCCESS" : success > 0 ? "PARTIAL" : "FAILED", error, logId);
             audit.log("SYSTEM", "执行采集任务", "数据源管理", taskId, failed == 0 ? "SUCCESS" : "FAILED", "成功 " + success + "，失败 " + failed);

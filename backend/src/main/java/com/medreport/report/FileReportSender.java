@@ -16,7 +16,7 @@ public class FileReportSender implements ReportSender {
             Path outbox = reportPackage.endpoint() == null || reportPackage.endpoint().isBlank() ? reportPackage.path().getParent().resolve("outbox") : Path.of(reportPackage.endpoint());
             Files.createDirectories(outbox);
             Files.copy(reportPackage.path(), outbox.resolve(reportPackage.path().getFileName()), StandardCopyOption.REPLACE_EXISTING);
-            return new SendResult(true, outbox.toAbsolutePath().toString());
-        } catch (Exception ex) { return new SendResult(false, ex.getMessage()); }
+            return SendResult.unknown("已写入交付目录，等待接收确认");
+        } catch (Exception ex) { return new SendResult(false, "交付目录写入失败"); }
     }
 }

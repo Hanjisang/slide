@@ -143,7 +143,11 @@ public class ReportService {
                 endpoint = Path.of(path).toAbsolutePath().getParent().resolve("outbox").toString();
             }
             String execution = UUID.randomUUID().toString();
-            int claimed = claim(batchId, status, batch.get("retry_count"), execution, executorInstance);
+            int claimed = transactions.execute(tx -> {
+                int count=claim(batchId,status,batch.get("retry_count"),execution,executorInstance);
+                if(count==1) ReportEvents.add(jdbc,batch.get("report_job_id"),batchId,"SEND","REPORTING","","开始发送 "+execution,batch.get("total_count"),operator);
+                return count;
+            });
             if (claimed == 0) throw new BizException("批次已由其他执行器领取");
             SendResult delivered;
             try {
@@ -197,6 +201,13 @@ public class ReportService {
                     """, status,message,batch.get("report_job_id"),id);
             if (jobs != 1) throw new IllegalStateException("Authorized report job missing while committing delivery result");
         }
+        String code=switch(result.delivery()) {
+            case SUCCESS -> "";
+            case FAILED -> "FILE".equals(batch.get("sender_type"))?"STORAGE":"REJECTED";
+            case UNKNOWN -> message.contains("通信中断")?"NETWORK":"UNCONFIRMED";
+        };
+        ReportEvents.add(jdbc,batch.get("report_job_id"),id,"SEND",status,code,
+                "HTTP".equals(batch.get("sender_type"))?message:"传输结果 "+status,batch.get("total_count"),operator);
         audit.log(operator, "SYSTEM".equals(operator) ? "自动上报" : "人工上报", "数据上报", id, result.delivery().name(),
                 "执行 " + execution + "，" + message.substring(0, Math.min(message.length(), 900)));
         if (result.delivery() == Delivery.FAILED && alerts != null) {
@@ -295,6 +306,8 @@ public class ReportService {
             jdbc.update("UPDATE report_job SET status=?,finished_at=NOW(),result_message=? WHERE id=? AND batch_id=?",
                     status, reason.trim(), batch.get("report_job_id"), id);
         }
+        ReportEvents.add(jdbc,batch.get("report_job_id"),id,"REVIEW",status,received?"":"NOT_RECEIVED",
+                received?"人工核对已收到":"人工核对未收到",batch.get("total_count"),operator);
         audit.log(operator, "核对上报送达结果", "数据上报", id, outcome, reason.trim());
     }
 

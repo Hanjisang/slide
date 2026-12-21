@@ -16,6 +16,33 @@ class HttpReportSenderTest {
     @TempDir Path directory;
 
     @Test
+    void requireMatchingReceiptAndDistinguishAcceptanceFromConfirmation() throws Exception {
+        var original=Files.writeString(directory.resolve("data.csv"),"abc");
+        HttpServer server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        server.createContext("/",exchange->{
+            try(exchange) {
+                long size=exchange.getRequestBody().readAllBytes().length;
+                var mode=exchange.getRequestURI().getPath();
+                String json="""
+                    {"success":true,"batch":%d,"bytes":%d}
+                    """.formatted(mode.equals("/other")?2:1,mode.equals("/short")?0:size);
+                byte[] bytes=json.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(mode.equals("/pending")?202:200,bytes.length);
+                exchange.getResponseBody().write(bytes);
+            }
+        });
+        server.start();
+        try {
+            var sender=new HttpReportSender(RestClient.builder());
+            for(String mode:java.util.List.of("other","short","pending","confirmed")) {
+                var result=sender.send(new ReportModels.ReportPackage(1,original,
+                        "http://127.0.0.1:"+server.getAddress().getPort()+"/"+mode,"HTTP"));
+                assertEquals(mode.equals("confirmed")?ReportModels.Delivery.SUCCESS:ReportModels.Delivery.UNKNOWN,result.delivery());
+            }
+        } finally { server.stop(0); }
+    }
+
+    @Test
     void disconnectedResponseAfterReceivingPayloadHasUnknownDelivery() throws Exception {
         Path original = Files.writeString(directory.resolve("synthetic.json"), "{\"test\":true}");
         Path received = directory.resolve("received.json");

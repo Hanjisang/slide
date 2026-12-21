@@ -1,5 +1,6 @@
 export const statusLabels: Record<string, string> = {
   READY: '可用',
+  GENERATED: '已生成文件',
   FAILED: '失败',
   PENDING: '待处理',
   RUNNING: '执行中',

@@ -19,10 +19,21 @@ public class HttpReportSender implements ReportSender {
     @Override public boolean supports(String senderType) { return "HTTP".equalsIgnoreCase(senderType); }
     @Override public SendResult send(ReportPackage reportPackage) {
         try {
-            String response = client.post().uri(reportPackage.endpoint()).contentType(MediaType.APPLICATION_OCTET_STREAM)
+            var response = client.post().uri(reportPackage.endpoint()).contentType(MediaType.APPLICATION_OCTET_STREAM)
                     .header("X-Report-Batch", String.valueOf(reportPackage.batchId()))
-                    .body(new FileSystemResource(reportPackage.path())).retrieve().body(String.class);
-            return new SendResult(true, response == null ? "success" : response);
+                    .body(new FileSystemResource(reportPackage.path())).retrieve().toEntity(String.class);
+            if(response.getStatusCode().value()==202 || response.getBody()==null)
+                return SendResult.unknown("已发送，等待接收确认");
+            try {
+                var ack=new com.fasterxml.jackson.databind.ObjectMapper().readTree(response.getBody());
+                if(ack!=null && ack.path("success").isBoolean() &&
+                        String.valueOf(reportPackage.batchId()).equals(ack.path("batch").asText())) {
+                    if(!ack.path("success").booleanValue()) return new SendResult(false,"接收端明确拒绝批次");
+                    if(!ack.has("bytes") || ack.path("bytes").asLong(-1)==java.nio.file.Files.size(reportPackage.path()))
+                        return new SendResult(true,"接收方确认批次 "+reportPackage.batchId());
+                }
+            } catch(com.fasterxml.jackson.core.JsonProcessingException ignored) { /* No verifiable receipt. */ }
+            return SendResult.unknown("已发送，响应缺少可核对的批次确认");
         } catch (org.springframework.web.client.RestClientResponseException ex) {
             int status = ex.getStatusCode().value();
             if (java.util.Set.of(400, 401, 403, 404, 405, 413, 415, 422).contains(status)) {

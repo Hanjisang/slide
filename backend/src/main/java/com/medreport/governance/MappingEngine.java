@@ -32,6 +32,9 @@ public class MappingEngine {
             String targetField = lower(field.get("target_field"));
             String rule = String.valueOf(field.get("rule_type"));
             String config = field.get("rule_config") == null ? null : String.valueOf(field.get("rule_config"));
+            if ("DIAGNOSIS".equals(businessType) && ("diagnosis_code".equals(targetField) || "diagnosis_name".equals(targetField))
+                    && Set.of("NUMBER","DEFAULT_VALUE","REPLACE","DICTIONARY","CONCAT","DATE_FORMAT").contains(rule))
+                throw new com.medreport.common.BizException("诊断编码和名称须通过版本化编码映射转换");
             Object value = apply(rule, sourceField == null ? null : normalized.get(sourceField), config, normalized);
             result.put(targetField, value);
         }

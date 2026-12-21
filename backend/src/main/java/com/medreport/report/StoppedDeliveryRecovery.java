@@ -45,8 +45,15 @@ class StoppedDeliveryRecovery implements ApplicationRunner {
             if (changed != 1) throw new IllegalStateException("Batch or stopped execution id does not match");
             jdbc.update("UPDATE report_record SET status='DELIVERY_UNKNOWN' WHERE batch_id=?", id);
             jdbc.update("UPDATE report_job SET status='DELIVERY_UNKNOWN' WHERE batch_id=? AND send_authorized=1", id);
+            dbEvent(id);
             audit.log("SYSTEM","离线确认发送执行器终止","数据上报",id,"DELIVERY_UNKNOWN",token+" "+evidence);
         });
+    }
+
+    private void dbEvent(long id) {
+        var batch=jdbc.queryForMap("SELECT report_job_id,total_count FROM report_batch WHERE id=?",id);
+        ReportEvents.add(jdbc,batch.get("report_job_id"),id,"RECOVERY","DELIVERY_UNKNOWN","INTERRUPTED",
+                "执行器已停止，等待核对",batch.get("total_count"),"SYSTEM");
     }
 
     private String required(ApplicationArguments args, String key) {

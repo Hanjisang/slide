@@ -104,6 +104,14 @@ public class ReportGatewayService {
             throw new BizException("请选择待上报记录");
         }
         var snapshot = snapshot(specId, spec);
+        if(planId!=null) {
+            var plan=jdbc.queryForMap("SELECT name,period_type FROM report_plan WHERE id=?",planId);
+            snapshot.spec().put("task_name",plan.get("name"));
+            snapshot.spec().put("period_type",plan.get("period_type"));
+        } else {
+            snapshot.spec().put("task_name",spec.get("spec_name"));
+            snapshot.spec().put("source_scope","");
+        }
         String sendSlot = !only && planId != null ? planId + "|" +
                 scheduled.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")) : null;
         String generationKey = null;
@@ -133,6 +141,8 @@ public class ReportGatewayService {
         }
         long id=jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class); Object ids=b.get("caseIds");
         if(ids instanceof List<?> list) for(Object x:list) if(x instanceof Number n) jdbc.update("INSERT IGNORE INTO report_job_item(job_id,business_type,business_id,snapshot_version) VALUES (?,?,?,?)",id,spec.get("business_type"),n.longValue(),UUID.randomUUID().toString());
+        audit.log(actor,"创建上报任务","数据上报",id,"SUCCESS",mode);
+        ReportEvents.add(jdbc,id,null,"QUEUE","WAITING","","已创建任务",0,actor);
         return id;
     }
     private String generationKey(long planId, long specId, String version, Object start, Object end) {
@@ -207,6 +217,9 @@ public class ReportGatewayService {
             issue(pc,null,null,"SYSTEM",null,ex.getMessage(),"修正数据后重试","ERROR");
             failed++;
         }
+        boolean coding=failed>0 && jdbc.queryForObject("SELECT COUNT(*) FROM report_precheck_issue WHERE precheck_id=? AND error_message LIKE '%编码转换%'",Integer.class,pc)>0;
+        ReportEvents.add(jdbc,jobId,null,"CHECK",failed>0?"BLOCKED":"PASSED",
+                failed==0?"":coding?"CODE_MAPPING":"VALIDATION",failed==0?"预审核通过":"预审核未通过，问题数 "+failed,total,operator);
         String status=failed>0?"BLOCKED":"PASSED"; jdbc.update("UPDATE report_precheck SET status=?,total_count=?,passed_count=?,failed_count=?,warning_count=?,finished_at=NOW() WHERE id=?",status,total,Math.max(0,total-failed),failed,warn,pc); jdbc.update("UPDATE report_job SET status=? WHERE id=?",failed>0?"BLOCKED":"READY",jobId); if(failed>0) alerts.emit("REPORT_PRECHECK_BLOCKED","WARNING","REPORT_JOB",jobId,"上报预审核未通过，共"+failed+"项失败"); return pc;
     }
     @Transactional public long rerun(long precheckId,String operator){long jobId=jdbc.queryForObject("SELECT job_id FROM report_precheck WHERE id=?",Long.class,precheckId); return precheck(jobId,operator);}
@@ -284,7 +297,9 @@ public class ReportGatewayService {
                         }
                     }
                 });
-        files.registerGenerated(exported.path(),type,batchId,"SYSTEM");
+        try { files.registerGenerated(exported.path(),type,batchId,"SYSTEM"); }
+        catch(RuntimeException ex) { throw new BizException("存储登记失败"); }
+        ReportEvents.add(jdbc,jobId,batchId,"EXPORT","GENERATED","",exported.format()+" / "+exported.size()+" bytes",counts[0],"SYSTEM");
         jdbc.update("UPDATE report_batch SET file_path=?,format=?,total_count=?,status='READY' WHERE id=?",exported.path().toString(),exported.format(),counts[0],batchId);
         jdbc.update("UPDATE report_job SET status=?,batch_id=?,error_message=NULL,finished_at=NOW() WHERE id=?",generateOnly(job)?"GENERATED":"READY",batchId,jobId);
         return batchId;
@@ -361,11 +376,15 @@ public class ReportGatewayService {
     }
 
     private void markGenerationFailed(long id, Exception exception, boolean includeWaiting) {
-        jdbc.update("""
+        transactions.executeWithoutResult(tx -> {
+        int changed=jdbc.update("""
                 UPDATE report_job SET status='FAILED',error_message=?,finished_at=NOW()
                 WHERE id=? AND batch_id IS NULL AND (status='READY' OR (? AND status='WAITING'))
                 """, exception instanceof BizException ? exception.getMessage() : "任务执行失败，请检查任务配置与日志",
                 id, includeWaiting);
+        if(changed==1) ReportEvents.add(jdbc,id,null,"EXPORT","FAILED",
+                "存储登记失败".equals(exception.getMessage())?"STORAGE":"EXPORT","生成失败，请检查字段配置与存储",0,"SYSTEM");
+        });
     }
 
     private long insertPrecheck(long job,long spec,String op){jdbc.update("INSERT INTO report_precheck(job_id,spec_id,status,started_at,operator) VALUES (?,?,'RUNNING',NOW(),?)",job,spec,op); return jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class);}
@@ -401,7 +420,7 @@ public class ReportGatewayService {
             }
             return builder.build(type, ids);
         }
-        return builder.buildPeriod(type, dateTime(job.get("period_start")), dateTime(job.get("period_end")));
+        return builder.buildPeriod(type, dateTime(job.get("period_start")), dateTime(job.get("period_end")),Objects.toString(spec.get("source_scope"),""));
     }
 
 
@@ -417,6 +436,7 @@ public class ReportGatewayService {
 
     private ReportSpecSnapshot snapshot(long specId, Map<String,Object> spec) {
         var normalized = new LinkedHashMap<>(spec);
+        normalized.put("source_scope",jdbc.queryForObject("SELECT COALESCE((SELECT source_code FROM report_scope WHERE spec_id=?),'')",String.class,specId));
         for (String key : List.of("effective_from","effective_to")) {
             if (normalized.get(key) != null) normalized.put(key, normalized.get(key).toString());
         }

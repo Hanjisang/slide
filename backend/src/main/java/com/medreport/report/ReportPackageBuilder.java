@@ -12,20 +12,26 @@ public class ReportPackageBuilder {
     private final JdbcTemplate jdbc;
     public ReportPackageBuilder(JdbcTemplate jdbc){this.jdbc=jdbc;}
 
-    private static final Map<String, String> DATASETS = Map.of(
+    static final Map<String, String> DATASETS = Map.of(
             "PATIENT", "patient created_at", "VISIT", "visit admission_time",
             "DIAGNOSIS", "diagnosis diagnosis_time", "LAB", "lab_result result_time",
             "EXAM", "exam_result exam_time", "OPERATION", "medical_operation operation_time",
             "MEDICATION", "medication start_time", "PATHOLOGY", "pathology_case created_at");
 
     public Iterable<Map<String,Object>> buildPeriod(String dataset, LocalDateTime from, LocalDateTime until) {
+        return buildPeriod(dataset,from,until,"");
+    }
+
+    public Iterable<Map<String,Object>> buildPeriod(String dataset, LocalDateTime from, LocalDateTime until,String source) {
         String definition = DATASETS.get(dataset);
         if (definition == null || from == null || until == null || !from.isBefore(until)) {
             throw new BizException("上报计划需要有效的数据集和统计周期");
         }
         String[] columns = definition.split(" ");
+        String filter = source.isBlank() ? "" : "PATHOLOGY".equals(dataset)
+                ? " AND patient_id IN (SELECT id FROM patient WHERE source_system=?)" : " AND source_system=?";
         String query = "SELECT * FROM " + columns[0] + " WHERE " + columns[1] + ">=? AND "
-                + columns[1] + "<? AND id>? ORDER BY id LIMIT 500";
+                + columns[1] + "<? AND id>?" + filter + " ORDER BY id LIMIT 500";
         return () -> new Iterator<>() {
             private Iterator<Map<String,Object>> page = Collections.emptyIterator();
             private long after;
@@ -34,7 +40,7 @@ public class ReportPackageBuilder {
             @Override public boolean hasNext() {
                 if (page.hasNext()) return true;
                 if (finished) return false;
-                var records = jdbc.queryForList(query, from, until, after);
+                var records = source.isBlank() ? jdbc.queryForList(query, from, until, after) : jdbc.queryForList(query,from,until,after,source);
                 finished = records.size() < 500;
                 page = records.iterator();
                 if (!page.hasNext() && after == 0) throw new BizException("统计周期内没有可上报数据");
@@ -53,6 +59,7 @@ public class ReportPackageBuilder {
 
     private void validatePeriodRecord(String dataset, Map<String,Object> record) {
         String businessType = "PATHOLOGY".equals(dataset) ? "PATHOLOGY_CASE" : dataset;
+        if ("DIAGNOSIS".equals(dataset)) requireStandard(record);
         Object id = record.get("id");
         Object patientId = "PATIENT".equals(dataset) ? id : record.get("patient_id");
         if (patientId != null && !"PASSED".equals(jdbc.queryForObject("SELECT quality_status FROM patient WHERE id=?", String.class, patientId))) {
@@ -64,6 +71,30 @@ public class ReportPackageBuilder {
                 AND status IN ('PENDING','FAILED','CORRECTED','IGNORED')
                 """, Integer.class, businessType, id, patientId);
         if (errors != null && errors > 0) throw new BizException("数据记录 " + id + " 存在未通过的质量校验");
+    }
+
+    private void requireStandard(Map<String,Object> row) {
+        Integer count=jdbc.queryForObject("""
+            SELECT COUNT(*) FROM clean_result r JOIN diagnosis d ON d.id=r.business_id
+            WHERE d.id=? AND r.status IN ('PASSED','INVALID')
+              AND BINARY d.diagnosis_code=BINARY JSON_UNQUOTE(JSON_EXTRACT(r.output_data,'$.diagnosis_code'))
+              AND BINARY d.diagnosis_name=BINARY JSON_UNQUOTE(JSON_EXTRACT(r.output_data,'$.diagnosis_name'))
+              AND d.source_system=r.source_code AND d.source_id=JSON_UNQUOTE(JSON_EXTRACT(r.output_data,'$.source_id'))
+            """,Integer.class,row.get("id"));
+        if(count!=null && count>0) return;
+        // Historical originals remain untouched. Only a reviewed projection of this exact version is usable.
+        var approved=jdbc.queryForList("""
+            SELECT output_data->>'$.diagnosis_code' code,output_data->>'$.diagnosis_name' name
+            FROM clean_result WHERE status='LEGACY' AND business_id=?
+            AND BINARY (raw_data->>'$.source_system')=BINARY ?
+            AND BINARY (raw_data->>'$.source_id')=BINARY ?
+            AND BINARY (raw_data->>'$.diagnosis_code')=BINARY ?
+            AND BINARY (raw_data->>'$.diagnosis_name')=BINARY ?
+            ORDER BY id DESC LIMIT 1
+            """,row.get("id"),row.get("source_system"),row.get("source_id"),row.get("diagnosis_code"),row.get("diagnosis_name"));
+        if(approved.isEmpty()) throw new BizException("诊断编码转换未核准，请核对来源及标准编码");
+        row.put("diagnosis_code",approved.getFirst().get("code"));
+        row.put("diagnosis_name",approved.getFirst().get("name"));
     }
 
     public List<Map<String,Object>> project(List<Map<String,Object>> records, List<Map<String,Object>> fields, String dataset) {
@@ -92,7 +123,10 @@ public class ReportPackageBuilder {
                     continue;
                 }
                 try {
+                    Object original=value;
                     value = convertField(value, field);
+                    if ("DIAGNOSIS".equals(dataset) && Set.of("diagnosis_code","diagnosis_name").contains(key)
+                            && !original.equals(value)) throw new BizException("禁止二次改写诊断编码转换结果");
                 } catch (IllegalArgumentException | java.time.DateTimeException | ArithmeticException e) {
                     throw new BizException("上报字段 " + code + " 的值或格式配置无效");
                 }
@@ -168,7 +202,9 @@ public class ReportPackageBuilder {
             Map<String,Object> item=new LinkedHashMap<>();item.put("id",caseId);item.put("pathology",pathology);item.put("slides",slides);
             item.put("patient",patientId==null?Map.of():one("SELECT * FROM patient WHERE id=?",patientId));
             item.put("visits",patientId==null?List.of():jdbc.queryForList("SELECT * FROM visit WHERE patient_id=? ORDER BY id",patientId));
-            item.put("diagnoses",patientId==null?List.of():jdbc.queryForList("SELECT * FROM diagnosis WHERE patient_id=? ORDER BY id",patientId));result.add(item);}
+            var diagnoses=patientId==null?List.<Map<String,Object>>of():jdbc.queryForList("SELECT * FROM diagnosis WHERE patient_id=? ORDER BY id",patientId);
+            diagnoses.forEach(row->validatePeriodRecord("DIAGNOSIS",row));
+            item.put("diagnoses",diagnoses);result.add(item);}
         return result;
     }
 

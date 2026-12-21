@@ -1,0 +1,16 @@
+services:
+  receiver:
+    image: node:24-alpine
+    command: ["node", "/test/receiver.cjs"]
+    volumes:
+      - ./scripts/contract-receiver.cjs:/test/receiver.cjs:ro
+    ports:
+      - "127.0.0.1:28997:8765"
+  backend:
+    environment:
+      REPORT_RECEIVER_URL: http://receiver:8765/receive
+    ports: !override
+      - "127.0.0.1:28995:8080"
+  nginx:
+    ports: !override
+      - "127.0.0.1:28998:80"

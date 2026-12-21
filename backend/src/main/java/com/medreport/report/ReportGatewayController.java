@@ -20,7 +20,12 @@ public class ReportGatewayController {
     private final AuditService audit;
     public ReportGatewayController(ReportGatewayService gateway, AuditService audit){this.gateway=gateway;this.audit=audit;}
     @GetMapping public ApiResponse<List<Map<String,Object>>> list(){return ApiResponse.ok(gateway.specs());}
-    @PostMapping public ApiResponse<Map<String,Object>> create(@RequestBody Map<String,Object> b){long id=gateway.saveSpec(b,null);return ApiResponse.ok(gateway.spec(id));}
+    @PostMapping @Transactional
+    public ApiResponse<Map<String,Object>> create(@RequestBody Map<String,Object> b,HttpServletRequest request) {
+        long id=gateway.saveSpec(b,null);
+        audit.log(request,"新增上报规范","数据上报",id,"SUCCESS","创建规范版本");
+        return ApiResponse.ok(gateway.spec(id));
+    }
     @PostMapping("/{id}")
     @Transactional
     public ApiResponse<Map<String,Object>> update(@PathVariable long id, @RequestBody Map<String,Object> body, HttpServletRequest request) {
@@ -31,13 +36,20 @@ public class ReportGatewayController {
     }
     @GetMapping("/{id}/fields") public ApiResponse<List<Map<String,Object>>> fields(@PathVariable long id){return ApiResponse.ok(gateway.fields(id));}
     @PostMapping("/{id}/fields/{fieldId}")
+    @Transactional
     public ApiResponse<Void> updateField(@PathVariable long id, @PathVariable long fieldId,
-                                         @RequestBody Map<String,Object> body) {
+                                         @RequestBody Map<String,Object> body,HttpServletRequest request) {
         gateway.updateField(id, fieldId, body);
+        audit.log(request,"修改上报字段","数据上报",fieldId,"SUCCESS","规范 "+id);
         return ApiResponse.ok();
     }
 
-    @PostMapping("/{id}/fields") public ApiResponse<Map<String,Object>> field(@PathVariable long id,@RequestBody Map<String,Object>b){long f=gateway.saveField(id,b);return ApiResponse.ok(Map.of("id",f));}
+    @PostMapping("/{id}/fields") @Transactional
+    public ApiResponse<Map<String,Object>> field(@PathVariable long id,@RequestBody Map<String,Object>b,HttpServletRequest request) {
+        long f=gateway.saveField(id,b);
+        audit.log(request,"新增上报字段","数据上报",f,"SUCCESS","规范 "+id);
+        return ApiResponse.ok(Map.of("id",f));
+    }
 }
 
 @RestController

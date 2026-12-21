@@ -74,7 +74,8 @@ http.createServer(async (req,res)=>{
   req.on('end',()=>{
     fs.writeFileSync('/tmp/accepted-'+mode, Buffer.concat(chunks))
     counts.set(mode,(counts.get(mode)||0)+1)
-    if(mode.startsWith('hold')){setTimeout(()=>res.end('accepted'),60000);return}
-    res.end('accepted')
+    const ack=()=>res.end(JSON.stringify({success:true,batch:req.headers['x-report-batch'],bytes:fs.statSync('/tmp/accepted-'+mode).size}))
+    if(mode.startsWith('hold')){setTimeout(ack,60000);return}
+    ack()
   })
 }).listen(8080)
