@@ -13,7 +13,22 @@ http.createServer(async (req, res) => {
     return res.end(mode)
   }
   const batch = req.headers['x-report-batch']
-  if (req.url !== '/receive' || !/^\d+$/.test(batch)) return res.writeHead(400).end()
+  if (!/^\d+$/.test(batch)) return res.writeHead(400).end()
+  if (req.url.startsWith('/receipt/')) {
+    const [, , status, variant]=req.url.split('/')
+    let bytes=0
+    for await (const part of req) bytes+=part.length
+    const ack={batch,bytes,success:true}
+    if(variant==='disconnect')return req.socket.destroy()
+    if(variant==='other')ack.batch='wrong'
+    if(variant==='short')ack.bytes--
+    if(variant==='reject')ack.success=false
+    if(variant==='missing')delete ack.bytes
+    if(status.startsWith('3'))res.setHeader('Location','/receipt/200/valid')
+    res.writeHead(Number(status),{'Content-Type':'application/json'})
+    return res.end(variant==='empty'?'':variant==='malformed'?'{':JSON.stringify(ack))
+  }
+  if (req.url !== '/receive') return res.writeHead(400).end()
   const parts = []
   for await (const part of req) parts.push(part)
   const data = Buffer.concat(parts)

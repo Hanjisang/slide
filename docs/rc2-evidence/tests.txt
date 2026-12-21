@@ -1,0 +1,70 @@
+0409ed8 + new receipt tests
+HTTP 200 valid delivery=SUCCESS requests=1
+HTTP 201 valid delivery=SUCCESS requests=1
+HTTP 202 valid delivery=UNKNOWN requests=1
+HTTP 204 empty delivery=UNKNOWN requests=1
+HTTP 301 valid delivery=SUCCESS requests=1
+HTTP 302 valid delivery=SUCCESS requests=1
+HTTP 307 valid delivery=SUCCESS requests=1
+HTTP 308 valid delivery=SUCCESS requests=1
+HTTP 400 valid delivery=FAILED requests=1
+HTTP 422 valid delivery=FAILED requests=1
+HTTP 500 valid delivery=UNKNOWN requests=1
+HTTP 200 refused delivery=FAILED requests=1
+HTTP 200 wrongBatch delivery=UNKNOWN requests=1
+HTTP 200 wrongLength delivery=UNKNOWN requests=1
+HTTP 200 empty delivery=UNKNOWN requests=1
+HTTP 200 malformed delivery=UNKNOWN requests=1
+HTTP 200 trailing delivery=SUCCESS requests=1
+HTTP 200 duplicate delivery=SUCCESS requests=1
+HTTP 200 fraction delivery=SUCCESS requests=1
+HTTP 200 missingLength delivery=SUCCESS requests=1
+HTTP 206 valid delivery=SUCCESS requests=1
+[ERROR] Tests run: 23, Failures: 9, Errors: 0, Skipped: 0
+75ccb8a
+HTTP 200 valid delivery=SUCCESS requests=1
+HTTP 201 valid delivery=SUCCESS requests=1
+HTTP 202 valid delivery=UNKNOWN requests=1
+HTTP 204 empty delivery=UNKNOWN requests=1
+HTTP 301 valid delivery=UNKNOWN requests=1
+HTTP 302 valid delivery=UNKNOWN requests=1
+HTTP 307 valid delivery=UNKNOWN requests=1
+HTTP 308 valid delivery=UNKNOWN requests=1
+HTTP 400 valid delivery=FAILED requests=1
+HTTP 422 valid delivery=FAILED requests=1
+HTTP 500 valid delivery=UNKNOWN requests=1
+HTTP 200 refused delivery=FAILED requests=1
+HTTP 200 wrongBatch delivery=UNKNOWN requests=1
+HTTP 200 wrongLength delivery=UNKNOWN requests=1
+HTTP 200 empty delivery=UNKNOWN requests=1
+HTTP 200 malformed delivery=UNKNOWN requests=1
+HTTP 200 trailing delivery=UNKNOWN requests=1
+HTTP 200 duplicate delivery=UNKNOWN requests=1
+HTTP 200 fraction delivery=UNKNOWN requests=1
+HTTP 200 missingLength delivery=UNKNOWN requests=1
+HTTP 206 valid delivery=UNKNOWN requests=1
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.994 s -- in com.medreport.auth.AuthInterceptorTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.883 s -- in com.medreport.backup.BackupServiceTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.017 s -- in com.medreport.collection.CollectionServiceTest
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.022 s -- in com.medreport.config.InstitutionDatabaseBindingTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.023 s -- in com.medreport.config.RejectPutFilterTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.064 s -- in com.medreport.governance.BasicDataControllerTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.604 s -- in com.medreport.governance.DiagnosisInputTest
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.015 s -- in com.medreport.governance.ValidationServiceTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.026 s -- in com.medreport.medical.MedicalDataServiceTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.128 s -- in com.medreport.report.HistoricalDeliveryIsolationTest
+Tests run: 23, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.465 s -- in com.medreport.report.HttpReportSenderTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.077 s -- in com.medreport.report.PathologyPackageExporterTest
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.430 s -- in com.medreport.report.ReportAuthorizationTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.112 s -- in com.medreport.report.ReportExporterTest
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.012 s -- in com.medreport.report.ReportPackageBuilderTest
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.221 s -- in com.medreport.report.ReportRecoveryTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.005 s -- in com.medreport.report.ReportScheduleTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.077 s -- in com.medreport.report.ReportSnapshotExportTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.516 s -- in com.medreport.report.ResumableHttpReportSenderTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.068 s -- in com.medreport.security.CredentialChecksTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.194 s -- in com.medreport.slide.archive.ArchiveServiceTest
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.010 s -- in com.medreport.slide.file.SlideFileServiceTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.113 s -- in com.medreport.slide.SlideMaterializationServiceTest
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.086 s -- in com.medreport.slide.storage.FileStorageProviderTest
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.076 s -- in com.medreport.system.AlertServiceTest

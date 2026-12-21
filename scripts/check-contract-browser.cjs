@@ -7,13 +7,15 @@ async function run(){
  const browser=await chromium.launch()
  try{
   const page=await browser.newPage({viewport:{width:1680,height:1024}})
-  const origin='http://127.0.0.1:28998'
+  const rc=cfg.AT_SLIDE_CACHE_VOLUME==='slide-rc230_cache'
+  const origin=rc?'http://127.0.0.1:29098':'http://127.0.0.1:28998'
+  const dir=rc?fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'rc2-browser-')):'docs/contract-evidence'
   const methods={}
   page.on('request',r=>{methods[r.method()]=(methods[r.method()]||0)+1})
   page.on('pageerror',e=>console.error(e.message))
   const shot=async name=>{
    await page.waitForTimeout(400)
-   await page.screenshot({path:'docs/contract-evidence/'+name+'.png'})
+   await page.screenshot({path:dir+'/'+name+'.png'})
   }
   await page.goto(origin+'/login')
   await page.getByPlaceholder('密码').fill(cfg.BOOTSTRAP_ADMIN_PASSWORD)
@@ -27,7 +29,7 @@ async function run(){
   await page.getByRole('button',{name:'保存规则'}).click()
   await page.getByText('规则版本已保存').waitFor()
   await rule.getByText('版本',{exact:true}).click()
-  await page.getByText(/"revision": 2/).first().waitFor()
+  await page.getByText(/"revision": [2-9]/).first().waitFor()
   await shot('revision')
   await page.keyboard.press('Escape')
   await page.getByRole('row').filter({hasText:'通过'}).first().getByText('原始与转换对照').click()
@@ -37,8 +39,8 @@ async function run(){
   await page.getByText('执行历史',{exact:true}).first().waitFor()
   await shot('progress')
   const download=page.waitForEvent('download')
-  await page.getByRole('button',{name:'下载',exact:true}).last().click()
-  await (await download).saveAs('docs/contract-evidence/scheduled.csv')
+  await page.getByRole('row').filter({hasText:'定时导出'}).first().getByRole('button',{name:'下载',exact:true}).click()
+  await (await download).saveAs(dir+'/scheduled.csv')
   await page.getByRole('row').filter({hasText:'disconnect'}).first().getByText('执行历史').click()
   await page.getByText('NETWORK',{exact:true}).first().waitFor()
   await shot('attempts')

@@ -1,0 +1,11 @@
+/slide-rc230-nginx-1 nginx:1.29-alpine sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+/slide-rc230-backend-1 slide-contract:dev-75ccb8a71dc9 sha256:d100af09ae259498e0ba16fe97bae8edc466b4085f3a99e262c6f743bd273f2f 75ccb8a71dc96672364d8a4c55db14cfc430a926
+/slide-rc230-frontend-1 slide-contract:frontend-dev sha256:162ba4d596be2812e82fc0933d6d8c5395ae703e0971fef15e7164804772fa51
+/slide-rc230-slide-worker-1 slide-at-worker:0.5.0-rc.1 sha256:651c21381c4b329bb6f72547ef69cd07e468f64a21c2f8c09b9efe05ccd799d4
+/slide-rc230-go-parser-1 slide-at-parser:0.5.0-rc.1 sha256:9ea58693d15650fdc330259fe3979131f85e32f9dde16b03979de84d2a8e0cee af99e364662de77e8d51d2396885dcfe41f8d5b8
+/slide-rc230-receiver-1 node:24-alpine sha256:f6b83a245483b0473b178d21174840f9077efb1f8f2de4a1bedcc28b7f361d45
+/slide-rc230-chunks-1 node:24-alpine sha256:f6b83a245483b0473b178d21174840f9077efb1f8f2de4a1bedcc28b7f361d45
+/slide-rc230-mysql-1 mysql:8.4 sha256:b3b90af2a6552ae30c266fdb7d5dd55f3afb72404bb78d37fe8a23eb857fd3fb
+#17 exporting manifest sha256:6725ea77075ddb347c9f7572ef0a4039e2ae612e6ab7d258076a431ad937f891 0.0s done
+#17 exporting config sha256:d5bc86a7f4792fa34fdef535ec32ba383e6e39587111ec5777abbbc622b7e181 0.0s done
+#17 exporting manifest list sha256:d100af09ae259498e0ba16fe97bae8edc466b4085f3a99e262c6f743bd273f2f 0.0s done

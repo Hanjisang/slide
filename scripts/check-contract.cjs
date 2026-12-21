@@ -3,8 +3,9 @@ const fs = require('node:fs')
 const crypto = require('node:crypto')
 const env = Object.fromEntries(fs.readFileSync(process.argv[2],'utf8').trim().split(/\r?\n/).map(l=>l.split('=')))
 assert.equal(env.INSTITUTION_CODE,'CONTRACT46')
-const origin='http://127.0.0.1:28995/api'
-const receiver='http://127.0.0.1:28997'
+const rc=env.AT_SLIDE_CACHE_VOLUME==='slide-rc230_cache'
+const origin=rc?'http://127.0.0.1:29098/api':'http://127.0.0.1:28995/api'
+const receiver=rc?'http://127.0.0.1:29097':'http://127.0.0.1:28997'
 let auth
 async function api(path, body, expected=200) {
   const response=await fetch(origin+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',
@@ -21,6 +22,7 @@ async function waitFor(read) {
 async function main(){
   auth=await api('/auth/login',{username:'admin',password:env.BOOTSTRAP_ADMIN_PASSWORD})
   assert.equal((await api('/report-progress')).institution,'CONTRACT46')
+  assert((await fetch(receiver+'/confirm',{method:'POST'})).ok)
   const key=Date.now().toString().slice(-7)
   const sources=['A'+key,'B'+key]
   const rule=(source,kind,field,argument,extra={})=>api('/cleaning/rules',{source,kind,field,argument,enabled:true,...extra})
@@ -32,7 +34,11 @@ async function main(){
       jdbcUrl:'jdbc:mysql://mysql:3306/medical_report?allowPublicKeyRetrieval=true&useSSL=false'})
     await api('/data-sources/'+ds.id+'/test',{})
     await rule(source,'FIELD','diagnosis_code','local_code')
-    await rule(source,'TRIM','diagnosis_code','')
+    const trim=await rule(source,'TRIM','diagnosis_code','')
+    if(rc){
+      await rule(source,'TRIM','diagnosis_code','',{id:trim.id,revision:1,enabled:false})
+      await rule(source,'TRIM','diagnosis_code','',{id:trim.id,revision:2,enabled:true})
+    }
     await rule(source,'REQUIRED','diagnosis_name','')
     await rule(source,'DATETIME','diagnosis_time','yyyy/MM/dd HH:mm:ss')
     await rule(source,'KEY','source_id','')

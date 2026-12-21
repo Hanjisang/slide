@@ -1,6 +1,7 @@
-param([Parameter(Mandatory)][string]$Token)
+param([Parameter(Mandatory)][string]$Token,[switch]$Rc2)
 $ErrorActionPreference='Stop'
-$base='http://127.0.0.1:28888/api'
+$base=if($Rc2){'http://127.0.0.1:29098/api'}else{'http://127.0.0.1:28888/api'}
+$receiver=if($Rc2){'receiver'}else{'slide-v05-review05-receiver2'}
 $headers=@{Authorization="Bearer $Token"}
 $fixture=Join-Path $env:TEMP ('acceptance-'+[guid]::NewGuid().ToString('N')+'.csp')
 try {
@@ -19,9 +20,19 @@ try {
         if($bytes.Length -lt 4 -or $bytes[0] -ne 255 -or $bytes[1] -ne 216 -or $bytes[-2] -ne 255 -or $bytes[-1] -ne 217){throw "Invalid JPEG for $resource"}
         "Go Parser CSP $resource JPEG bytes=$($bytes.Length)"
     }
+    if($Rc2){
+        $asset=(Invoke-RestMethod "$base/files?fileType=SLIDE" -Headers $headers).data | Where-Object business_id -eq $id | Select-Object -First 1
+        $archive=(Invoke-RestMethod "$base/slides/$id/archive" -Method Post -Headers $headers -ContentType application/json -Body '{}').data
+        $backup=(Invoke-RestMethod "$base/backups/files/$($asset.id)" -Method Post -Headers $headers -ContentType application/json -Body '{}').data
+        if($archive.status -ne 'SUCCESS' -or $backup.status -ne 'SUCCESS'){throw 'Archive or backup failed'}
+        $restored=Invoke-WebRequest "$base/backups/tasks/$($backup.id)/download" -Headers $headers
+        $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([byte[]]$restored.Content))
+        if($hash -ne (Get-FileHash $fixture).Hash){throw 'Recovery mismatch'}
+        "Archive, backup and download verified SHA256=$hash"
+    }
     foreach($mode in @('HTTP','HTTP_RESUMABLE')){
         $path=if($mode -eq 'HTTP'){'normal'}else{'resumable'}
-        $payload=@{reportType='PATHOLOGY';format='JSON';caseIds=@($case.id);senderType=$mode;endpoint="http://slide-v05-review05-receiver2:8080/$path"}
+        $payload=@{reportType='PATHOLOGY';format='JSON';caseIds=@($case.id);senderType=$mode;endpoint="http://${receiver}:8080/$path"}
         $batch=(Invoke-RestMethod "$base/report-batches" -Headers $headers -Method Post -ContentType application/json -Body ($payload|ConvertTo-Json)).data.batch
         $sent=(Invoke-RestMethod "$base/report-batches/$($batch.id)/send" -Headers $headers -Method Post).data
         if(!$sent.success){throw "$mode send failed: $($sent.message)"}
