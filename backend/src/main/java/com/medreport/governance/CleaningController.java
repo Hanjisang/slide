@@ -148,8 +148,10 @@ public class CleaningController {
         var previous=db.queryForList("SELECT status FROM clean_result WHERE previous_id=? FOR UPDATE",String.class,id);
         if(!previous.isEmpty()) return ApiResponse.ok(previous.getFirst());
         var row=rows.getFirst();
+        var original=cleaning.decode(row.get("raw_data"));
+        if(row.get("raw_types")!=null) DiagnosisInput.restore(original,cleaning.decode(row.get("raw_types")));
         String result=cleaning.process(row.get("source_code").toString(),row.get("system_type").toString(),
-                ((Number)row.get("log_id")).longValue(),cleaning.decode(row.get("raw_data")),id);
+                ((Number)row.get("log_id")).longValue(),original,id);
         audit.log(request,"重处理诊断","数据质量",id,result,"原始批次 "+row.get("log_id"));
         return ApiResponse.ok(result);
     }

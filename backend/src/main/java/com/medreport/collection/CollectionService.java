@@ -142,6 +142,7 @@ public class CollectionService {
     static LocalDateTime asLocalDateTime(Object value, LocalDateTime fallback) {
         if (value instanceof LocalDateTime dateTime) return dateTime;
         if (value instanceof Timestamp timestamp) return timestamp.toLocalDateTime();
+        if (value instanceof java.sql.Date day) return day.toLocalDate().atStartOfDay();
         if (value instanceof java.util.Date date) return LocalDateTime.ofInstant(date.toInstant(), java.time.ZoneId.systemDefault());
         if (value != null) {
             try { return Timestamp.valueOf(String.valueOf(value)).toLocalDateTime(); }

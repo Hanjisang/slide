@@ -24,6 +24,14 @@ public class DatabaseUpgradeService implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         Map<String, Map<String, String>> upgrades = new LinkedHashMap<>();
+        upgrades.put("clean_result", Map.of("raw_types","JSON NULL"));
+        if (jdbc.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE()
+                AND TABLE_NAME='diagnosis' AND COLUMN_NAME='diagnosis_time'
+                AND DATA_TYPE='datetime' AND DATETIME_PRECISION<6
+                """, Integer.class)>0) {
+            jdbc.execute("ALTER TABLE diagnosis MODIFY diagnosis_time DATETIME(6) NULL");
+        }
         upgrades.put("dictionary", Map.of("enabled", "TINYINT NOT NULL DEFAULT 1"));
         upgrades.put("dictionary_item", Map.of("enabled", "TINYINT NOT NULL DEFAULT 1"));
         upgrades.put("pathology_case", Map.of("specimen_type_code", "VARCHAR(50)"));

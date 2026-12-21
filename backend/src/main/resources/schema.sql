@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS visit (
 );
 CREATE TABLE IF NOT EXISTS diagnosis (
   id BIGINT PRIMARY KEY AUTO_INCREMENT, source_system VARCHAR(30), source_id VARCHAR(100), patient_id BIGINT, visit_id BIGINT,
-  diagnosis_code VARCHAR(50), diagnosis_name VARCHAR(255), diagnosis_type VARCHAR(30), diagnosis_time DATETIME,
+  diagnosis_code VARCHAR(50), diagnosis_name VARCHAR(255), diagnosis_type VARCHAR(30), diagnosis_time DATETIME(6),
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uk_diagnosis_source (source_system, source_id)
 );

@@ -1,0 +1,27 @@
+services:
+  backend:
+    environment:
+      REPORT_RECEIVER_URL: http://receiver:8765/receive
+    ports: !override
+      - "127.0.0.1:29095:8080"
+  nginx:
+    ports: !override
+      - "127.0.0.1:29098:80"
+  receiver:
+    image: node:24-alpine
+    command: ["node", "/test/receiver.cjs"]
+    volumes:
+      - ./scripts/contract-receiver.cjs:/test/receiver.cjs:ro
+    ports:
+      - "127.0.0.1:29097:8765"
+  chunks:
+    image: node:24-alpine
+    network_mode: service:receiver
+    command: ["node", "/test/chunks.cjs"]
+    volumes:
+      - ./scripts/v05-acceptance-receiver.cjs:/test/chunks.cjs:ro
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.253.230.0/27

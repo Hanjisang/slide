@@ -9,6 +9,10 @@ import org.springframework.web.client.RestClient;
 
 @Component
 public class HttpReportSender implements ReportSender {
+    private static final com.fasterxml.jackson.databind.ObjectMapper RECEIPTS =
+            new com.fasterxml.jackson.databind.ObjectMapper()
+                .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
     private final RestClient client;
     public HttpReportSender(RestClient.Builder builder) {
         var requestFactory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
@@ -22,14 +26,19 @@ public class HttpReportSender implements ReportSender {
             var response = client.post().uri(reportPackage.endpoint()).contentType(MediaType.APPLICATION_OCTET_STREAM)
                     .header("X-Report-Batch", String.valueOf(reportPackage.batchId()))
                     .body(new FileSystemResource(reportPackage.path())).retrieve().toEntity(String.class);
-            if(response.getStatusCode().value()==202 || response.getBody()==null)
+            int status=response.getStatusCode().value();
+            if(status!=200 && status!=201)
+                return SendResult.unknown("接收状态尚未确认，HTTP "+status);
+            if(response.getBody()==null || response.getBody().isBlank())
                 return SendResult.unknown("已发送，等待接收确认");
             try {
-                var ack=new com.fasterxml.jackson.databind.ObjectMapper().readTree(response.getBody());
+                var ack=RECEIPTS.readTree(response.getBody());
                 if(ack!=null && ack.path("success").isBoolean() &&
                         String.valueOf(reportPackage.batchId()).equals(ack.path("batch").asText())) {
                     if(!ack.path("success").booleanValue()) return new SendResult(false,"接收端明确拒绝批次");
-                    if(!ack.has("bytes") || ack.path("bytes").asLong(-1)==java.nio.file.Files.size(reportPackage.path()))
+                    var bytes=ack.path("bytes");
+                    if(bytes.isIntegralNumber() && bytes.canConvertToLong()
+                            && bytes.longValue()==java.nio.file.Files.size(reportPackage.path()))
                         return new SendResult(true,"接收方确认批次 "+reportPackage.batchId());
                 }
             } catch(com.fasterxml.jackson.core.JsonProcessingException ignored) { /* No verifiable receipt. */ }

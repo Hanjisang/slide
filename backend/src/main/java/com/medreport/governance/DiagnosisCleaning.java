@@ -72,10 +72,7 @@ public class DiagnosisCleaning {
                     case "INTEGER" -> row.put(field,Long.parseLong(value));
                     case "FORMAT" -> { if(!value.matches(arg)) throw new BizException(field+" 格式不符"); }
                     case "DATETIME" -> {
-                        var fmt=DateTimeFormatter.ofPattern(arg.replace("yyyy","uuuu")).withResolverStyle(ResolverStyle.STRICT);
-                        var parsed=fmt.parseBest(value,LocalDateTime::from,LocalDate::from);
-                        var time=parsed instanceof LocalDate date ? date.atStartOfDay() : (LocalDateTime)parsed;
-                        row.put(field,time.format(DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")));
+                        row.put(field,DiagnosisInput.time(row.get(field),arg));
                     }
                     case "ENUM" -> {
                         String replacement=decode(arg).getOrDefault(value,"").toString();
@@ -99,9 +96,7 @@ public class DiagnosisCleaning {
             if(!"source_id".equals(key) && row.get("source_id")!=null && !identity.equals(row.get("source_id").toString()))
                 throw new BizException("配置主键与来源记录标识冲突，需人工核对");
             row.put("source_id",identity);
-            String time=Objects.toString(row.get("diagnosis_time"),"").replace('T',' ');
-            row.put("diagnosis_time",LocalDateTime.parse(time.replace(' ','T'))
-                    .format(DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")));
+            row.put("diagnosis_time",DiagnosisInput.time(row.get("diagnosis_time"),null));
             for(String field:List.of("patient_id","visit_id")) {
                 if(row.get(field)!=null) row.put(field,Long.valueOf(row.get(field).toString()));
             }
@@ -111,7 +106,7 @@ public class DiagnosisCleaning {
                 var stored=existing.getFirst();
                 for(String field:medical.definition("DIAGNOSIS").fields()) {
                     String old=Objects.toString(stored.get(field),"");
-                    if(field.equals("diagnosis_time")) old=old.replace('T',' ').replaceFirst("[.]0$","");
+                    if(field.equals("diagnosis_time") && !old.isEmpty()) old=DiagnosisInput.time(stored.get(field),null);
                     if(!old.equals(Objects.toString(row.get(field),""))) throw new BizException("同来源主键内容冲突，需人工核对");
                 }
                 business=((Number)stored.get("id")).longValue();
@@ -124,10 +119,11 @@ public class DiagnosisCleaning {
             status=validation.validate("DIAGNOSIS",business) ? "PASSED" : "INVALID";
             if(status.equals("INVALID")) reason="请到异常数据修正并重新校验";
         }
+        var original=DiagnosisInput.capture(raw);
         db.update("""
-            INSERT INTO clean_result(log_id,source_code,system_type,raw_data,output_data,hit_rules,reason,status,business_id,previous_id)
-            VALUES(?,?,?,?,?,?,?,?,?,?)
-            """,log,source,system,encode(raw),encode(row),encode(hits),reason,status,business,previous);
+            INSERT INTO clean_result(log_id,source_code,system_type,raw_data,raw_types,output_data,hit_rules,reason,status,business_id,previous_id)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)
+            """,log,source,system,original.data(),original.types(),encode(row),encode(hits),reason,status,business,previous);
         return status;
     }
 }
