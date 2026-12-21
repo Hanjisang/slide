@@ -99,6 +99,7 @@ services:
       STORAGE_ARCHIVE_ROOT: /data/storage-archive
       STORAGE_BACKUP_ROOT: /data/storage-backup
       STORAGE_REQUIRE_MOUNT: "true"
+      LEGACY_STORAGE_READ: "false"
       INSTITUTION_CODE: ${INSTITUTION_CODE:?Set a stable institution code for this database}
       REPORT_DIR: /data/reports
       TZ: Asia/Shanghai

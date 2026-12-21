@@ -80,8 +80,13 @@ class ProductionInitialization implements ApplicationRunner {
         createStorageTarget("默认文件存储", "HOT");
         createStorageTarget("默认文件归档", "ARCHIVE");
         createStorageTarget("默认文件备份", "BACKUP");
-        Long hotId = jdbc.queryForObject("SELECT id FROM storage_target WHERE storage_class='HOT' AND enabled=1 ORDER BY id LIMIT 1", Long.class);
-        jdbc.update("UPDATE slide_file SET storage_target_id=?,storage_class='HOT' WHERE storage_target_id IS NULL", hotId);
+        // An unbound historical slide may still belong to the original S3 bucket.
+        // Only the explicit legacy workflow may bind such rows while S3 targets exist.
+        if (args.containsOption("migrate-storage-target") || environment.getProperty("app.legacy-storage-read", Boolean.class, false)
+                || jdbc.queryForObject("SELECT COUNT(*) FROM storage_target WHERE storage_type='S3'", Long.class) == 0) {
+            Long hotId = jdbc.queryForObject("SELECT id FROM storage_target WHERE storage_class='HOT' AND enabled=1 ORDER BY id LIMIT 1", Long.class);
+            jdbc.update("UPDATE slide_file SET storage_target_id=?,storage_class='HOT' WHERE storage_target_id IS NULL", hotId);
+        }
     }
 
     private void createStorageTarget(String name, String storageClass) {
