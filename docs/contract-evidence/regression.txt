@@ -1,0 +1,79 @@
+=== browser ===
+{"total":6,"put":0,"methods":["POST","GET"],"verified":"medical data edit returned 200"}
+=== transport ===
+Go Parser CSP thumbnail JPEG bytes=629
+Go Parser CSP tiles/0/0/0 JPEG bytes=1676
+HTTP sent: 接收方确认批次 1
+HTTP_RESUMABLE sent: SHA-256 verified
+=== methods ===
+http://127.0.0.1:28885: 23 old route cases and root returned 405
+http://127.0.0.1:28885: demo receiver authorization, POST and side-effect checks passed
+http://127.0.0.1:28888: 23 old route cases and root returned 405
+http://127.0.0.1:28888: demo receiver authorization, POST and side-effect checks passed
+POST transfer: size, SHA-256, interruption, resumed status, duplicate, conflict, and completion checks passed
+=== post ===
+POST /governance/dictionaries/{id} persisted name
+POST /governance/dictionary-items/{id} persisted target_value
+POST /governance/mapping-templates/{id} persisted name
+POST /governance/mapping-fields/{id} persisted sort_order
+POST /governance/validation-rules/{id} persisted error_message
+POST /configuration/pathology-cases/{id} persisted specimen_name
+POST /configuration/report-templates/{id} persisted format
+Audit 修改治理配置 business=5 actor=admin
+Audit 修改治理配置 business=7 actor=admin
+Audit 修改治理配置 business=2 actor=admin
+Audit 修改治理配置 business=8 actor=admin
+Audit 修改治理配置 business=7 actor=admin
+Audit 修改业务配置 business=2 actor=admin
+Audit 修改业务配置 business=2 actor=admin
+POST /data-sources/{id} persisted name
+Audit 修改数据源 business=2 actor=admin
+POST /data-sources/{id}/status persisted enabled
+POST /collect-tasks/{id} persisted task_name
+POST /report-specs/{id} persisted spec_name
+POST /report-plans/{id} persisted name
+Audit 修改上报计划 business=1 actor=admin
+POST /report-endpoints/{id} persisted name
+Empty-body validation confirmed on representative configuration routes
+Audit 修改异常数据 business=3 actor=admin
+POST medical edit and quality correction persisted
+POST /storage-targets/{id} persisted name
+POST /pathology-number-rules/{id} persisted prefix
+POST /system/users/{id} persisted display_name
+POST system config persisted description
+POST system role permissions persisted exact list
+POST slide rename persisted
+Audit 重命名切片 business=1 actor=admin
+Audit 修改数据源状态 business=2, actor=admin, summary=enabled=true
+Audit 修改采集任务 business=2, actor=admin, summary=任务配置已保存, enabled=false
+Audit 修改上报规范 business=2, actor=admin, summary=规范配置已保存, enabled=1
+Audit 修改上报接收端 business=1, actor=admin, summary=enabled=false, TLS校验=true, 凭据状态=READY
+Audit 修改医疗数据 business=3, actor=admin, summary=类型=PATIENT, 已重新校验
+Audit 修改存储目标 business=4, actor=admin, summary=等级=TEST, 挂载=LEGACY, enabled=true
+Audit 修改病理号规则 business=1, actor=admin, summary=流水号位数=6, enabled=0
+Audit 修改系统用户 business=4, actor=admin, summary=角色=OPERATOR -> VIEWER, enabled=false -> true, 密码已重置=true
+Audit 修改系统配置 business=2, actor=admin, summary=配置值及说明已保存
+Audit 修改角色权限 business=4, actor=admin, summary=新增=[], 移除=[SLIDE_VIEW]
+21 business writes rejected malformed POST (400), unauthenticated POST (401), Viewer POST (403), and PUT (405)
+=== rollback ===
+Database audit insert failure: HTTP 500, full original role permission set retained, success audit count unchanged.
+=== partial ===
+Partial bytes=4096/20466, replay SHA-256=82DD28ADCD949D1E304C6AC12380CE27CBC9EC634895CD81CDC7CFBF3177D09C
+Sender kill: claim preserved, offline recovery and one reconciliation passed; receiver count=1.
+=== hold ===
+Sender kill: claim preserved, offline recovery and one reconciliation passed; receiver count=1.
+=== during ===
+DuringExport passed: actual kill, transaction rollback verified, existing task regenerated once
+=== after ===
+AfterObjectWrite passed: actual kill, transaction rollback verified, existing task regenerated once
+=== plan ===
+Backend kill and paused SQL connection termination before advance: one committed job, one generated batch, schedule advanced after two Backend instances started. SQL=1	1	1	1
+=== materialize ===
+Materialization SIGKILL: 4096-byte partial identified by read-only inventory; batch and send claim unchanged.
+=== storage ===
+Filesystem     1K-blocks  Used Available Use% Mounted on
+tmpfs               1024     4      1020   1% /at-backup
+Unmarked mount and real ENOSPC: both backup tasks FAILED; no partial or final object was published.
+SIGKILL 137 for new.bin after 4096/16384 bytes; no publication or success marker, original unchanged.
+SIGKILL 137 for original.bin after 4096/16384 bytes; no publication or success marker, original unchanged.
+Retry both objects: 16384 bytes, SHA-256=7F7D7F621694CDC133548E9A3EB50D7F1DFDF6ABD00BEF37D46D18BC7967A433.

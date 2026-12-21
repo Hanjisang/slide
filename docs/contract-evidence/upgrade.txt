@@ -1,0 +1,22 @@
+2026-12-21T15:09:51.213+08:00  INFO 1 --- [medical-report-platform] [           main] c.m.s.storage.StorageMigrationRunner     : Storage migration target=1, verified objects=2, cutover=true
+2026-12-21T15:10:08.691+08:00  INFO 1 --- [medical-report-platform] [           main] c.m.s.storage.StorageMigrationRunner     : Storage migration target=2, verified objects=0, cutover=true
+2026-12-21T15:10:25.183+08:00  INFO 1 --- [medical-report-platform] [           main] c.m.s.storage.StorageMigrationRunner     : Storage migration target=3, verified objects=0, cutover=true
+backend sha256:85f117fe28972673d1b5b1c330cef933dfceb6b8b2254b6a4d339b51a2a29d2f
+slide-worker sha256:651c21381c4b329bb6f72547ef69cd07e468f64a21c2f8c09b9efe05ccd799d4
+go-parser sha256:9ea58693d15650fdc330259fe3979131f85e32f9dde16b03979de84d2a8e0cee
+Historical source: RECONFIGURE_REQUIRED -> READY, real MySQL connection and collection succeeded.
+Active asset references to non-FILE or missing targets: 0.
+Fresh ce9c29d fixture: READY, JPEG=629, historical report hash matches, send=403, archive/backup/recovery matched.
+Rollback: old Backend, original encryption key, restored pre-migration SQL and preserved MinIO volume. Both historical file SHA-256 values match.
+slide-v05-history4649-report-after.json C9C0AAD019DF8C629E004FB5D4BF5DD4375ABD279224F9B8BC92687606F72A56
+slide-v05-history4649-report-before.json C9C0AAD019DF8C629E004FB5D4BF5DD4375ABD279224F9B8BC92687606F72A56
+slide-v05-history4649-report-rollback.json C9C0AAD019DF8C629E004FB5D4BF5DD4375ABD279224F9B8BC92687606F72A56
+slide-v05-history4649-restored.svs F8C5E1C73A79BB91CF8F5E9950260AA18E545BBE4DFDD7C0365DB54E4746E80B
+slide-v05-history4649-slide-rollback.svs F8C5E1C73A79BB91CF8F5E9950260AA18E545BBE4DFDD7C0365DB54E4746E80B
+history.csp F8C5E1C73A79BB91CF8F5E9950260AA18E545BBE4DFDD7C0365DB54E4746E80B
+/slide-v05-history4649-rollback-backend-1 sha256:99a60f325b37dbf5183b899beb17ac6e8b8a53426454e206ccae07cbe5e15120
+/slide-v05-history4649-rollback-slide-worker-1 sha256:dcb90ed212614a964cb9823751134ae05c757919edb2711561eb44542d751715
+invalid_versions
+0
+name	enabled
+AT legacy schedule	1
