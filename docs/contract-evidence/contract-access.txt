@@ -1,0 +1,7 @@
+/cleaning/rules anonymous 401 viewer 403 PUT 405
+/report-progress/scope/1 anonymous 401 viewer 403 PUT 405
+/cleaning/results/4/retry anonymous 401 viewer 403 PUT 405
+/cleaning/legacy/1 anonymous 401 viewer 403 PUT 405
+audit insert failed, rule/revision/scope counts unchanged 14	14	1
+optimistic revision and actor 16 [ 3, 2, 1 ]
+legacy original/projection H10/J00, repeat refused

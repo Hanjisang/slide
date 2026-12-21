@@ -1,0 +1,60 @@
+A3617003 { successCount: 2, failedCount: 2, logId: 1 } [
+  [ 4, 'PENDING', '日期、类型或规则参数无效' ],
+  [ 3, 'PENDING', '编码未匹配' ],
+  [ 2, 'DUPLICATE', '' ],
+  [ 1, 'PASSED', '' ]
+]
+B3617003 { successCount: 2, failedCount: 2, logId: 2 } [
+  [ 9, 'PENDING', '日期、类型或规则参数无效' ],
+  [ 8, 'PENDING', '编码未匹配' ],
+  [ 7, 'DUPLICATE', '' ],
+  [ 6, 'PASSED', '' ]
+]
+scheduled 1 1 f3af6215c2190a257267f3fa6156fdf2e636ad941faf6717586ef6aa68284d28 [
+  'A3617003,one,J00,2026-12-20T14:13:37',
+  'A3617003,two,J00,2026-12-20T14:13:37',
+  'B3617003,one,J00,2026-12-20T14:13:37',
+  'B3617003,two,J00,2026-12-20T14:13:37'
+]
+confirm 2 2 80b25da862ceb79debb35cd04e49b12fcdd271a4988f044ae2cc292c752e6bb5 [ 'SUCCESS', 'REPORTING', 'GENERATED', 'PASSED', 'WAITING' ]
+reject 3 3 80b25da862ceb79debb35cd04e49b12fcdd271a4988f044ae2cc292c752e6bb5 [
+  'SUCCESS',
+  'REPORTING',
+  'REJECTED',
+  'REPORTING',
+  'GENERATED',
+  'PASSED',
+  'WAITING'
+]
+disconnect 4 4 80b25da862ceb79debb35cd04e49b12fcdd271a4988f044ae2cc292c752e6bb5 [
+  'SUCCESS',
+  'REPORTING',
+  'NOT_RECEIVED',
+  'NETWORK',
+  'REPORTING',
+  'GENERATED',
+  'PASSED',
+  'WAITING'
+]
+pending 5 5 80b25da862ceb79debb35cd04e49b12fcdd271a4988f044ae2cc292c752e6bb5 [
+  'SUCCESS',
+  'UNCONFIRMED',
+  'REPORTING',
+  'GENERATED',
+  'PASSED',
+  'WAITING'
+]
+summary [
+  {
+    source_code: 'A3617003',
+    processing: 'PRECHECK',
+    delivery: 'CONFIRMED',
+    quantity: 2
+  },
+  {
+    source_code: 'B3617003',
+    processing: 'PRECHECK',
+    delivery: 'PENDING',
+    quantity: 2
+  }
+]

@@ -1,0 +1,5 @@
+/slide-contract462-backend-1 slide-contract:backend-dev sha256:85f117fe28972673d1b5b1c330cef933dfceb6b8b2254b6a4d339b51a2a29d2f
+/slide-contract462-frontend-1 slide-contract:frontend-dev sha256:162ba4d596be2812e82fc0933d6d8c5395ae703e0971fef15e7164804772fa51
+/slide-contract462-mysql-1 mysql:8.4 sha256:b3b90af2a6552ae30c266fdb7d5dd55f3afb72404bb78d37fe8a23eb857fd3fb
+/slide-contract462-receiver-1 node:24-alpine sha256:f6b83a245483b0473b178d21174840f9077efb1f8f2de4a1bedcc28b7f361d45
+/slide-contract462-nginx-1 nginx:1.29-alpine sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de

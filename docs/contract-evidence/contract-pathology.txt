@@ -1,0 +1,14 @@
+6 6 [
+  {
+    source_code: 'HIS',
+    processing: 'PRECHECK',
+    delivery: 'PENDING',
+    quantity: 1
+  },
+  {
+    source_code: 'LIS',
+    processing: 'PRECHECK',
+    delivery: 'PENDING',
+    quantity: 1
+  }
+] [ 'pathology_no,specimen_name', 'HIS1797833810908,Synthetic' ] 60163651128ec566c38758271cbda5ec99d731c0c183cf265f963e5a118cda3d
