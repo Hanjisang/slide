@@ -1,0 +1,87 @@
+Quality correction and revalidation passed
+Go Parser CSP thumbnail JPEG bytes=629
+Go Parser CSP tiles/0/0/0 JPEG bytes=1676
+Archive, backup and download verified SHA256=F8C5E1C73A79BB91CF8F5E9950260AA18E545BBE4DFDD7C0365DB54E4746E80B
+HTTP sent: 接收方确认批次 44
+HTTP_RESUMABLE sent: SHA-256 verified
+Timestamp 2025-01-01 00:00:00.123456 PENDING PASSED J1797847639856	9007199254740993	2025-01-01 00:00:00.123456	J00	Fixture	特殊 Ω	1
+Date 2024-02-29 PENDING PASSED J1797847639856	9007199254740994	2024-02-29 00:00:00.000000	J00	Fixture	特殊 Ω	1
+LocalDateTime 2024-02-29T23:59:59.001 PENDING PASSED J1797847639856	9007199254740995	2024-02-29 23:59:59.001000	J00	Fixture	特殊 Ω	1
+ISO 2024-02-29T23:59:59.987 PENDING PASSED J1797847639856	9007199254740996	2024-02-29 23:59:59.987000	J00	Fixture	特殊 Ω	1
+StringDate 2024-02-29 PENDING PASSED J1797847639856	9007199254740997	2024-02-29 00:00:00.000000	J00	Fixture	特殊 Ω	1
+Custom 29/02/2024 12:34:56.789 PENDING PASSED J1797847639856	9007199254740998	2024-02-29 12:34:56.789000	J00	Fixture	特殊 Ω	1
+PASS: 6 missing mappings, typed replay, repeat retries, duplicate and microsecond conflict checks
+A7646098 { logId: 48, successCount: 2, failedCount: 2 } [
+  [ 83, 'PENDING', '日期、类型或规则参数无效' ],
+  [ 82, 'PENDING', '编码未匹配' ],
+  [ 81, 'DUPLICATE', '' ],
+  [ 80, 'PASSED', '' ]
+]
+B7646098 { logId: 49, successCount: 2, failedCount: 2 } [
+  [ 88, 'PENDING', '日期、类型或规则参数无效' ],
+  [ 87, 'PENDING', '编码未匹配' ],
+  [ 86, 'DUPLICATE', '' ],
+  [ 85, 'PASSED', '' ]
+]
+scheduled 6 6 d9ea25caee4838d96a511db59a8745c1b6309fddc8a09e88979f8a2238c95198 [
+  'A7646098,one,J00,2026-12-20T18:07:26',
+  'A7646098,two,J00,2026-12-20T18:07:26',
+  'B7646098,one,J00,2026-12-20T18:07:26',
+  'B7646098,two,J00,2026-12-20T18:07:26'
+]
+confirm 7 47 0334930100e438fd8b4e2d506cd4a717c98a120865093f2c645127d08234499a [ 'SUCCESS', 'REPORTING', 'GENERATED', 'PASSED', 'WAITING' ]
+reject 8 48 0334930100e438fd8b4e2d506cd4a717c98a120865093f2c645127d08234499a [
+  'SUCCESS',
+  'REPORTING',
+  'REJECTED',
+  'REPORTING',
+  'GENERATED',
+  'PASSED',
+  'WAITING'
+]
+disconnect 9 49 0334930100e438fd8b4e2d506cd4a717c98a120865093f2c645127d08234499a [
+  'SUCCESS',
+  'REPORTING',
+  'NOT_RECEIVED',
+  'NETWORK',
+  'REPORTING',
+  'GENERATED',
+  'PASSED',
+  'WAITING'
+]
+pending 10 50 0334930100e438fd8b4e2d506cd4a717c98a120865093f2c645127d08234499a [
+  'SUCCESS',
+  'UNCONFIRMED',
+  'REPORTING',
+  'GENERATED',
+  'PASSED',
+  'WAITING'
+]
+summary [
+  {
+    source_code: 'A7646098',
+    processing: 'PRECHECK',
+    delivery: 'CONFIRMED',
+    quantity: 2
+  },
+  {
+    source_code: 'A9982797',
+    processing: 'PRECHECK',
+    delivery: 'CONFIRMED',
+    quantity: 2
+  },
+  {
+    source_code: 'B7646098',
+    processing: 'PRECHECK',
+    delivery: 'PENDING',
+    quantity: 2
+  },
+  {
+    source_code: 'B9982797',
+    processing: 'PRECHECK',
+    delivery: 'PENDING',
+    quantity: 2
+  }
+]
+{ GET: 41, POST: 2 }
+All synthetic business checks completed

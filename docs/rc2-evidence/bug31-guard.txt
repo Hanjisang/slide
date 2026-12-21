@@ -1,0 +1,27 @@
+id	storage_type	storage_class	enabled
+1	S3	HOT	1
+2	S3	ARCHIVE	0
+3	S3	BACKUP	0
+4	FILE	HOT	1
+5	FILE	ARCHIVE	1
+6	FILE	BACKUP	1
+empty_and_configured	authorized_and_eligible	hot_id	archive_id	backup_id
+0	0	4	5	6
+id	storage_type	storage_class	mount_alias	enabled
+1	S3	HOT	LEGACY	1
+2	S3	ARCHIVE	LEGACY	0
+3	S3	BACKUP	LEGACY	0
+4	FILE	HOT	LEGACY	1
+5	FILE	ARCHIVE	ARCHIVE	1
+6	FILE	BACKUP	BACKUP	1
+id	slides	assets	versions	archives	backups	archive_policies	backup_policies
+1	0	1	0	0	0	0	1
+2	0	0	0	0	0	0	0
+3	0	0	0	0	0	0	0
+ambiguous_slides
+0
+id	target_storage_id	enabled
+1	5	1
+id	source_storage_id	target_storage_id	enabled
+1	1	6	1
+2	4	6	0

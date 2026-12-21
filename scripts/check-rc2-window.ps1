@@ -7,7 +7,7 @@ if(!$PreflightOnly -and !$AuthorizedIsolatedCapture){throw 'Explicit capture aut
 $project='slide-rc230'
 $window=[guid]::NewGuid().ToString('N').Substring(0,12)
 $expected=@{
- 'backend'='d100af09ae259498e0ba16fe97bae8edc466b4085f3a99e262c6f743bd273f2f'
+ 'backend'='c2c8a4a7cb53adbb3ac1a0c74ab2d5457486a47c9a7705baf4fe462205cd62ac'
  'frontend'='162ba4d596be2812e82fc0933d6d8c5395ae703e0971fef15e7164804772fa51'
  'nginx'='5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de'
  'slide-worker'='651c21381c4b329bb6f72547ef69cd07e468f64a21c2f8c09b9efe05ccd799d4'
