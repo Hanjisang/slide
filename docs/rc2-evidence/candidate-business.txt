@@ -1,0 +1,111 @@
+Quality correction and revalidation passed
+Go Parser CSP thumbnail JPEG bytes=629
+Go Parser CSP tiles/0/0/0 JPEG bytes=1676
+Archive, backup and download verified SHA256=F8C5E1C73A79BB91CF8F5E9950260AA18E545BBE4DFDD7C0365DB54E4746E80B
+HTTP sent: 接收方确认批次 72
+HTTP_RESUMABLE sent: SHA-256 verified
+Timestamp 2025-01-01 00:00:00.123456 PENDING PASSED J1797912674571	9007199254740993	2025-01-01 00:00:00.123456	J00	Fixture	特殊 Ω	1
+Date 2024-02-29 PENDING PASSED J1797912674571	9007199254740994	2024-02-29 00:00:00.000000	J00	Fixture	特殊 Ω	1
+LocalDateTime 2024-02-29T23:59:59.001 PENDING PASSED J1797912674571	9007199254740995	2024-02-29 23:59:59.001000	J00	Fixture	特殊 Ω	1
+ISO 2024-02-29T23:59:59.987 PENDING PASSED J1797912674571	9007199254740996	2024-02-29 23:59:59.987000	J00	Fixture	特殊 Ω	1
+StringDate 2024-02-29 PENDING PASSED J1797912674571	9007199254740997	2024-02-29 00:00:00.000000	J00	Fixture	特殊 Ω	1
+Custom 29/02/2024 12:34:56.789 PENDING PASSED J1797912674571	9007199254740998	2024-02-29 12:34:56.789000	J00	Fixture	特殊 Ω	1
+PASS: 6 missing mappings, typed replay, repeat retries, duplicate and microsecond conflict checks
+A2678803 { successCount: 2, failedCount: 2, logId: 108 } [
+  [ 199, 'PENDING', '日期、类型或规则参数无效' ],
+  [ 198, 'PENDING', '编码未匹配' ],
+  [ 197, 'DUPLICATE', '' ],
+  [ 196, 'PASSED', '' ]
+]
+B2678803 { successCount: 2, failedCount: 2, logId: 109 } [
+  [ 204, 'PENDING', '日期、类型或规则参数无效' ],
+  [ 203, 'PENDING', '编码未匹配' ],
+  [ 202, 'DUPLICATE', '' ],
+  [ 201, 'PASSED', '' ]
+]
+scheduled 26 26 37441b6a0766d2b6d74bed15ecd97f9fd51d3db75f71af3991f826b495491662 [
+  'A2678803,one,J00,2026-12-21T12:11:19',
+  'A2678803,two,J00,2026-12-21T12:11:19',
+  'B2678803,one,J00,2026-12-21T12:11:19',
+  'B2678803,two,J00,2026-12-21T12:11:19'
+]
+confirm 27 75 0a0ab2f6aeea1ce5d391ac876e7d3b8afd60da05d16be4d802176464cb689cfd [ 'SUCCESS', 'REPORTING', 'GENERATED', 'PASSED', 'WAITING' ]
+reject 28 76 0a0ab2f6aeea1ce5d391ac876e7d3b8afd60da05d16be4d802176464cb689cfd [
+  'SUCCESS',
+  'REPORTING',
+  'REJECTED',
+  'REPORTING',
+  'GENERATED',
+  'PASSED',
+  'WAITING'
+]
+disconnect 29 77 0a0ab2f6aeea1ce5d391ac876e7d3b8afd60da05d16be4d802176464cb689cfd [
+  'SUCCESS',
+  'REPORTING',
+  'NOT_RECEIVED',
+  'NETWORK',
+  'REPORTING',
+  'GENERATED',
+  'PASSED',
+  'WAITING'
+]
+pending 30 78 0a0ab2f6aeea1ce5d391ac876e7d3b8afd60da05d16be4d802176464cb689cfd [
+  'SUCCESS',
+  'UNCONFIRMED',
+  'REPORTING',
+  'GENERATED',
+  'PASSED',
+  'WAITING'
+]
+summary [
+  {
+    source_code: 'A1952808',
+    processing: 'PRECHECK',
+    delivery: 'CONFIRMED',
+    quantity: 2
+  },
+  {
+    source_code: 'A2163658',
+    processing: 'PRECHECK',
+    delivery: 'CONFIRMED',
+    quantity: 2
+  },
+  {
+    source_code: 'A2414330',
+    processing: 'PRECHECK',
+    delivery: 'CONFIRMED',
+    quantity: 2
+  },
+  {
+    source_code: 'A2678803',
+    processing: 'PRECHECK',
+    delivery: 'CONFIRMED',
+    quantity: 2
+  },
+  {
+    source_code: 'B1952808',
+    processing: 'PRECHECK',
+    delivery: 'PENDING',
+    quantity: 2
+  },
+  {
+    source_code: 'B2163658',
+    processing: 'PRECHECK',
+    delivery: 'PENDING',
+    quantity: 2
+  },
+  {
+    source_code: 'B2414330',
+    processing: 'PRECHECK',
+    delivery: 'PENDING',
+    quantity: 2
+  },
+  {
+    source_code: 'B2678803',
+    processing: 'PRECHECK',
+    delivery: 'PENDING',
+    quantity: 2
+  }
+]
+{ GET: 41, POST: 2 }
+All synthetic business checks completed

@@ -2,7 +2,7 @@ param(
     [string[]]$BaseUrls = @('http://127.0.0.1:28085', 'http://127.0.0.1:28088'),
     [Parameter(Mandatory)][string]$Token,
     [string]$RestrictedToken,
-    [switch]$SkipPutProbes
+    [switch]$SkipPutProbes,[switch]$RejectionOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,6 +34,15 @@ $paths += @('validation-rules','dictionaries','dictionary-items','mapping-templa
     ForEach-Object { "/api/governance/$_/1" }
 $paths += @('pathology-cases','report-templates') | ForEach-Object { "/api/configuration/$_/1" }
 
+if($RejectionOnly){
+    if($SkipPutProbes -or $paths.Count -ne 23){throw 'Invalid rejection matrix'}
+    foreach($base in $BaseUrls){
+        foreach($path in $paths){Request PUT "$base$path" 405 '{"fail":true}'}
+        Request PUT "$base/" 405
+        "${base}: $($paths.Count) old route cases and root returned 405"
+    }
+    return
+}
 foreach ($base in $BaseUrls) {
     $before = Request GET "$base/api/mock-report/mode" 200
     $adminHeaders = $headers

@@ -28,6 +28,21 @@ foreach($service in $expected.Keys){
 if($instances.chunks.HostConfig.NetworkMode -ne "container:$($instances.receiver.Id)"){throw 'Chunk traffic outside receiver namespace'}
 $null=docker image inspect $TsharkImage
 if($LASTEXITCODE){throw 'Local TShark image with tshark entrypoint required'}
+$net=(docker network inspect slide-rc230_default|ConvertFrom-Json -AsHashtable)
+if($net.Containers.Count -ne 7 -or $net.IPAM.Config[0].Subnet -ne '10.253.230.0/27'){throw 'Unexpected network'}
+$ip=@{}
+foreach($service in $expected.Keys){
+    if($service -eq 'chunks'){continue}
+    $c=$instances[$service]
+    if(!$net.Containers.Contains($c.Id) -or @($c.NetworkSettings.Networks.PSObject.Properties).Count -ne 1){throw 'Unexpected network member'}
+    $ip[$service]=$net.Containers[$c.Id].IPv4Address.Split('/')[0]
+    foreach($binding in $c.HostConfig.PortBindings.PSObject.Properties.Value){
+        if($binding -and $binding.HostIp -ne '127.0.0.1'){throw 'Nonlocal binding'}
+    }
+}
+$ports=@{nginx=80;backend=8080;receiver=8765;'slide-worker'=8000;'go-parser'=8100}
+$null=docker image inspect slide-rc230-tools:tcpdump
+if($LASTEXITCODE){throw 'Missing tcpdump image'}
 if($PreflightOnly){'Preflight only: eight images, receiver network and analyzer present. No capture.';return}
 $captures=@{}
 $required=@{
@@ -42,7 +57,21 @@ $completed=$false
 try {
     foreach($name in $required.Keys){
         $cap="$project-cap-$window-$name"
-        docker run -d --name $cap --network "container:$($instances[$name].Id)" --cap-add NET_RAW --cap-add NET_ADMIN alpine:3.22 sh -ec 'apk add --no-cache tcpdump >/dev/null; exec tcpdump -p -U -i any -s 0 -w /tmp/window.pcap tcp' | Out-Null
+        # Only this project's HTTP service sockets on its own interface. Exclude SQL, DNS and other networks.
+        $listeners=@("host $($ip[$name]) and port $($ports[$name])")
+        if($name -eq 'receiver'){$listeners+="host $($ip.receiver) and port 8080"}
+        $peers=switch($name){
+            'nginx' {'backend';'frontend'}
+            'backend' {'receiver';'slide-worker'}
+            'slide-worker' {'go-parser'}
+        }
+        foreach($peer in $peers){
+            $port=if($peer -eq 'frontend'){80}else{$ports[$peer]}
+            $listeners+="host $($ip[$peer]) and port $port"
+            if($peer -eq 'receiver'){$listeners+="host $($ip.receiver) and port 8080"}
+        }
+        $bpf="tcp and (("+($listeners -join ') or (')+"))"
+        docker run -d --name $cap --network "container:$($instances[$name].Id)" --cap-drop ALL --cap-add NET_RAW --security-opt no-new-privileges slide-rc230-tools:tcpdump --immediate-mode -p -U -i eth0 -s 0 -w /tmp/window.pcap $bpf | Out-Null
         if($LASTEXITCODE){throw "Capture unavailable for $name"}
         $captures[$name]=$cap
         for($n=0;$n -lt 40;$n++){
@@ -71,6 +100,7 @@ foreach($name in $captures.Keys){
         $stats=docker logs --tail 4 $cap 2>&1 | Out-String
         "$name $stats"
         if($stats -notmatch '(?m)^0 packets dropped by kernel' -or $stats -notmatch '(?m)^[1-9][0-9]* packets captured'){$issues+="loss or empty $name"}
+        if(($stats -match '(?m)^([0-9]+) packets captured') -and $Matches[1] -ne [regex]::Match($stats,'(?m)^([0-9]+) packets received by filter').Groups[1].Value){$issues+="counter gap $name"}
         docker cp "${cap}:/tmp/window.pcap" $file
         if($LASTEXITCODE){throw 'pcap export failed'}
         $from=$start.ToUnixTimeSeconds()
@@ -80,14 +110,16 @@ foreach($name in $captures.Keys){
         $argsDecode=@('-n','-2','-r','/window.pcap','-o','tcp.desegment_tcp_streams:TRUE','-o','http.desegment_headers:TRUE',
           '-o','http.desegment_body:TRUE','-d','tcp.port==8000,http','-d','tcp.port==8100,http','-d','tcp.port==8080,http',
           '-d','tcp.port==8765,http','-Y',$filter,'-T','fields','-E','occurrence=a','-e','http.request.method','-e','http.request.uri')
-        $lines=@(docker run --rm --mount "type=bind,source=$file,target=/window.pcap,readonly" $TsharkImage @argsDecode)
+        $lines=@(docker run --network none --rm --mount "type=bind,source=$file,target=/window.pcap,readonly" $TsharkImage @argsDecode)
         if($LASTEXITCODE -or !$lines.Count){throw 'HTTP reassembly failed or empty'}
         $methods=@($lines|ForEach-Object {($_ -split "`t")[0] -split ','})
         $methods | Group-Object | ForEach-Object {"$name $($_.Name) $($_.Count)"}
+        "$name total=$($methods.Count) PUT=$(@($methods|Where-Object {$_ -eq 'PUT'}).Count)"
         if('PUT' -in $methods){$issues+="PUT $name"}
         foreach($path in $required[$name]){
             if(!($lines -match [regex]::Escape($path))){$issues+="missing $name $path"}
         }
+        "$name required paths checked: $($required[$name] -join ',')"
         $current=(docker inspect "$project-$name-1"|ConvertFrom-Json)[0]
         if($current.Id -ne $instances[$name].Id -or $current.State.StartedAt -ne $instances[$name].State.StartedAt){$issues+="restart $name"}
     } catch {

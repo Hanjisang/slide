@@ -1,0 +1,10 @@
+/slide-rc230-backend-1 slide-contract:dev-81846e28e725 sha256:c2c8a4a7cb53adbb3ac1a0c74ab2d5457486a47c9a7705baf4fe462205cd62ac
+/slide-rc230-chunks-1 node:24-alpine sha256:f6b83a245483b0473b178d21174840f9077efb1f8f2de4a1bedcc28b7f361d45
+/slide-rc230-frontend-1 slide-contract:frontend-dev sha256:162ba4d596be2812e82fc0933d6d8c5395ae703e0971fef15e7164804772fa51
+/slide-rc230-go-parser-1 slide-at-parser:0.5.0-rc.1 sha256:9ea58693d15650fdc330259fe3979131f85e32f9dde16b03979de84d2a8e0cee
+/slide-rc230-mysql-1 mysql:8.4 sha256:b3b90af2a6552ae30c266fdb7d5dd55f3afb72404bb78d37fe8a23eb857fd3fb
+/slide-rc230-nginx-1 nginx:1.29-alpine sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+/slide-rc230-receiver-1 node:24-alpine sha256:f6b83a245483b0473b178d21174840f9077efb1f8f2de4a1bedcc28b7f361d45
+/slide-rc230-slide-worker-1 slide-at-worker:0.5.0-rc.1 sha256:651c21381c4b329bb6f72547ef69cd07e468f64a21c2f8c09b9efe05ccd799d4
+sha256:025c2ed05a74b810e5745eb97f510612278ec58c9891d488bfae205d07c1e655 ["slide-at-tshark:3.22"]
+sha256:5c066afd12a66e642aa95659f7e087d224a7de41350e3b36a8638f98cbce2ea5 ["slide-rc230-tools:tcpdump"]

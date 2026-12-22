@@ -1,0 +1,19 @@
+79 200 valid SUCCESS 接收方确认批次 79
+80 201 valid SUCCESS 接收方确认批次 80
+81 202 valid UNKNOWN 接收状态尚未确认，HTTP 202
+82 204 valid UNKNOWN 接收状态尚未确认，HTTP 204
+83 301 valid UNKNOWN 接收状态尚未确认，HTTP 301
+84 302 valid UNKNOWN 接收状态尚未确认，HTTP 302
+85 307 valid UNKNOWN 接收状态尚未确认，HTTP 307
+86 308 valid UNKNOWN 接收状态尚未确认，HTTP 308
+87 400 valid FAILED 接收端明确拒绝请求，HTTP 400
+88 422 valid FAILED 接收端明确拒绝请求，HTTP 422
+89 500 valid UNKNOWN 接收端响应不能证明送达状态，HTTP 500
+90 200 disconnect UNKNOWN HTTP 通信中断，需核对接收结果
+91 200 other UNKNOWN 已发送，响应缺少可核对的批次确认
+92 200 short UNKNOWN 已发送，响应缺少可核对的批次确认
+93 200 empty UNKNOWN 已发送，等待接收确认
+94 200 malformed UNKNOWN 已发送，响应缺少可核对的批次确认
+95 200 missing UNKNOWN 已发送，响应缺少可核对的批次确认
+96 200 reject FAILED 接收端明确拒绝批次
+PASS 18 batch and record states, retry times and unknown replay refusals

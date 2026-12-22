@@ -1,0 +1,5 @@
+/slide-rc230-cap-cac0ca866938-nginx ["--immediate-mode","-p","-U","-i","eth0","-s","0","-w","/tmp/window.pcap","tcp and ((host 10.253.230.8 and port 80) or (host 10.253.230.6 and port 8080) or (host 10.253.230.7 and port 80))"]
+/slide-rc230-cap-cac0ca866938-go-parser ["--immediate-mode","-p","-U","-i","eth0","-s","0","-w","/tmp/window.pcap","tcp and ((host 10.253.230.2 and port 8100))"]
+/slide-rc230-cap-cac0ca866938-backend ["--immediate-mode","-p","-U","-i","eth0","-s","0","-w","/tmp/window.pcap","tcp and ((host 10.253.230.6 and port 8080) or (host 10.253.230.5 and port 8765) or (host 10.253.230.5 and port 8080) or (host 10.253.230.3 and port 8000))"]
+/slide-rc230-cap-cac0ca866938-receiver ["--immediate-mode","-p","-U","-i","eth0","-s","0","-w","/tmp/window.pcap","tcp and ((host 10.253.230.5 and port 8765) or (host 10.253.230.5 and port 8080))"]
+/slide-rc230-cap-cac0ca866938-slide-worker ["--immediate-mode","-p","-U","-i","eth0","-s","0","-w","/tmp/window.pcap","tcp and ((host 10.253.230.3 and port 8000) or (host 10.253.230.2 and port 8100))"]

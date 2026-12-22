@@ -1,0 +1,152 @@
+Window cac0ca866938 start UTC 2026-12-22T04:06:48.9806288+00:00
+Quality correction and revalidation passed
+Go Parser CSP thumbnail JPEG bytes=629
+Go Parser CSP tiles/0/0/0 JPEG bytes=1676
+Archive, backup and download verified SHA256=F8C5E1C73A79BB91CF8F5E9950260AA18E545BBE4DFDD7C0365DB54E4746E80B
+HTTP sent: 接收方确认批次 65
+HTTP_RESUMABLE sent: SHA-256 verified
+Timestamp 2025-01-01 00:00:00.123456 PENDING PASSED J1797912410604	9007199254740993	2025-01-01 00:00:00.123456	J00	Fixture	特殊 Ω	1
+Date 2024-02-29 PENDING PASSED J1797912410604	9007199254740994	2024-02-29 00:00:00.000000	J00	Fixture	特殊 Ω	1
+LocalDateTime 2024-02-29T23:59:59.001 PENDING PASSED J1797912410604	9007199254740995	2024-02-29 23:59:59.001000	J00	Fixture	特殊 Ω	1
+ISO 2024-02-29T23:59:59.987 PENDING PASSED J1797912410604	9007199254740996	2024-02-29 23:59:59.987000	J00	Fixture	特殊 Ω	1
+StringDate 2024-02-29 PENDING PASSED J1797912410604	9007199254740997	2024-02-29 00:00:00.000000	J00	Fixture	特殊 Ω	1
+Custom 29/02/2024 12:34:56.789 PENDING PASSED J1797912410604	9007199254740998	2024-02-29 12:34:56.789000	J00	Fixture	特殊 Ω	1
+PASS: 6 missing mappings, typed replay, repeat retries, duplicate and microsecond conflict checks
+A2414330 { logId: 93, failedCount: 2, successCount: 2 } [
+  [ 170, 'PENDING', '日期、类型或规则参数无效' ],
+  [ 169, 'PENDING', '编码未匹配' ],
+  [ 168, 'DUPLICATE', '' ],
+  [ 167, 'PASSED', '' ]
+]
+B2414330 { logId: 94, failedCount: 2, successCount: 2 } [
+  [ 175, 'PENDING', '日期、类型或规则参数无效' ],
+  [ 174, 'PENDING', '编码未匹配' ],
+  [ 173, 'DUPLICATE', '' ],
+  [ 172, 'PASSED', '' ]
+]
+scheduled 21 21 04dc3d0524768aedd8ee02444be16217ecc0d6faa6bfff5e458f4d5141ddb4b8 [
+  'A2414330,one,J00,2026-12-21T12:06:54',
+  'A2414330,two,J00,2026-12-21T12:06:54',
+  'B2414330,one,J00,2026-12-21T12:06:54',
+  'B2414330,two,J00,2026-12-21T12:06:54'
+]
+confirm 22 68 cc86db8c0859d015c81652880d336575f393a8c089ec583b51d8292466599b3d [ 'SUCCESS', 'REPORTING', 'GENERATED', 'PASSED', 'WAITING' ]
+reject 23 69 cc86db8c0859d015c81652880d336575f393a8c089ec583b51d8292466599b3d [
+  'SUCCESS',
+  'REPORTING',
+  'REJECTED',
+  'REPORTING',
+  'GENERATED',
+  'PASSED',
+  'WAITING'
+]
+disconnect 24 70 cc86db8c0859d015c81652880d336575f393a8c089ec583b51d8292466599b3d [
+  'SUCCESS',
+  'REPORTING',
+  'NOT_RECEIVED',
+  'NETWORK',
+  'REPORTING',
+  'GENERATED',
+  'PASSED',
+  'WAITING'
+]
+pending 25 71 cc86db8c0859d015c81652880d336575f393a8c089ec583b51d8292466599b3d [
+  'SUCCESS',
+  'UNCONFIRMED',
+  'REPORTING',
+  'GENERATED',
+  'PASSED',
+  'WAITING'
+]
+summary [
+  {
+    source_code: 'A1952808',
+    processing: 'PRECHECK',
+    delivery: 'CONFIRMED',
+    quantity: 2
+  },
+  {
+    source_code: 'A2163658',
+    processing: 'PRECHECK',
+    delivery: 'CONFIRMED',
+    quantity: 2
+  },
+  {
+    source_code: 'A2414330',
+    processing: 'PRECHECK',
+    delivery: 'CONFIRMED',
+    quantity: 2
+  },
+  {
+    source_code: 'B1952808',
+    processing: 'PRECHECK',
+    delivery: 'PENDING',
+    quantity: 2
+  },
+  {
+    source_code: 'B2163658',
+    processing: 'PRECHECK',
+    delivery: 'PENDING',
+    quantity: 2
+  },
+  {
+    source_code: 'B2414330',
+    processing: 'PRECHECK',
+    delivery: 'PENDING',
+    quantity: 2
+  }
+]
+{ GET: 41, POST: 2 }
+All synthetic business checks completed
+Window cac0ca866938 end UTC 2026-12-22T04:09:48.5404869+00:00
+slide-worker tcpdump: listening on eth0, link-type EN10MB (Ethernet), snapshot length 262144 bytes
+408 packets captured
+408 packets received by filter
+0 packets dropped by kernel
+
+slide-worker HTTP analysis UTC epoch [1797912408,1797912589)
+slide-worker GET 40
+slide-worker POST 4
+slide-worker total=44 PUT=0
+slide-worker required paths checked: /analyze,/thumbnail,/tiles/
+nginx tcpdump: listening on eth0, link-type EN10MB (Ethernet), snapshot length 262144 bytes
+6012 packets captured
+6012 packets received by filter
+0 packets dropped by kernel
+
+nginx HTTP analysis UTC epoch [1797912408,1797912589)
+nginx GET 446
+nginx POST 260
+nginx total=706 PUT=0
+nginx required paths checked: /report-plans,/collect-tasks,/cleaning/rules,/retry,/report-progress/summary,/delivery-review,/download,/archive,/backups/,/revalidate
+receiver tcpdump: listening on eth0, link-type EN10MB (Ethernet), snapshot length 262144 bytes
+177 packets captured
+177 packets received by filter
+0 packets dropped by kernel
+
+receiver HTTP analysis UTC epoch [1797912408,1797912589)
+receiver GET 7
+receiver POST 17
+receiver total=24 PUT=0
+receiver required paths checked: /history,/receive,/normal,/resumable/
+backend tcpdump: listening on eth0, link-type EN10MB (Ethernet), snapshot length 262144 bytes
+2819 packets captured
+2819 packets received by filter
+0 packets dropped by kernel
+
+backend HTTP analysis UTC epoch [1797912408,1797912589)
+backend GET 228
+backend POST 142
+backend total=370 PUT=0
+backend required paths checked: /cleaning/rules,/retry,/receive,/resumable/,/analyze
+go-parser tcpdump: listening on eth0, link-type EN10MB (Ethernet), snapshot length 262144 bytes
+280 packets captured
+280 packets received by filter
+0 packets dropped by kernel
+
+go-parser HTTP analysis UTC epoch [1797912408,1797912589)
+go-parser GET 26
+go-parser POST 2
+go-parser total=28 PUT=0
+go-parser required paths checked: /analyze,/thumbnail,/tiles/
+Five components covered, no HTTP PUT observed.
