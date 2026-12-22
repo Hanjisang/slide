@@ -1,6 +1,7 @@
-param([Parameter(Mandatory)][string]$Token,[switch]$Rc2)
+param([Parameter(Mandatory)][string]$Token,[switch]$Rc2,[switch]$Fresh31)
 $ErrorActionPreference='Stop'
-$base=if($Rc2){'http://127.0.0.1:29098/api'}else{'http://127.0.0.1:28888/api'}
+if($Fresh31 -and !$Rc2){throw 'Fresh fixture requires Rc2 checks'}
+$base=if($Fresh31){'http://127.0.0.1:29298/api'}elseif($Rc2){'http://127.0.0.1:29098/api'}else{'http://127.0.0.1:28888/api'}
 $receiver=if($Rc2){'receiver'}else{'slide-v05-review05-receiver2'}
 $headers=@{Authorization="Bearer $Token"}
 $fixture=Join-Path $env:TEMP ('acceptance-'+[guid]::NewGuid().ToString('N')+'.csp')

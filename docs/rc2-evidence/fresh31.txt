@@ -1,0 +1,52 @@
+UTC 2026-12-22T02:06:30.1777625Z tables=0
+login and synthetic case OK
+Go Parser CSP thumbnail JPEG bytes=629
+Go Parser CSP tiles/0/0/0 JPEG bytes=1676
+Archive, backup and download verified SHA256=F8C5E1C73A79BB91CF8F5E9950260AA18E545BBE4DFDD7C0365DB54E4746E80B
+HTTP sent: 接收方确认批次 1
+HTTP_RESUMABLE sent: SHA-256 verified
+slide download SHA256=F8C5E1C73A79BB91CF8F5E9950260AA18E545BBE4DFDD7C0365DB54E4746E80B
+storage_type	storage_class	mount_alias	enabled
+FILE	HOT	LEGACY	1
+FILE	ARCHIVE	ARCHIVE	1
+FILE	BACKUP	BACKUP	1
+sender_type	status	total_count	success_count
+HTTP	SUCCESS	1	1
+HTTP_RESUMABLE	SUCCESS	1	1
+status	hash_match
+SUCCESS	1
+status	hash_match
+SUCCESS	1
+post-restart slides/1/download SHA256=F8C5E1C73A79BB91CF8F5E9950260AA18E545BBE4DFDD7C0365DB54E4746E80B
+post-restart backups/tasks/1/download SHA256=F8C5E1C73A79BB91CF8F5E9950260AA18E545BBE4DFDD7C0365DB54E4746E80B
+UTC 2026-12-22T02:07:16.5823763Z post-restart login, two confirmed batches
+/slide-fresh31-backend-1 slide-contract:dev-81846e28e725 sha256:c2c8a4a7cb53adbb3ac1a0c74ab2d5457486a47c9a7705baf4fe462205cd62ac true restarts=0
+/slide-fresh31-chunks-1 node:24-alpine sha256:f6b83a245483b0473b178d21174840f9077efb1f8f2de4a1bedcc28b7f361d45 true restarts=0
+/slide-fresh31-frontend-1 slide-contract:frontend-dev sha256:162ba4d596be2812e82fc0933d6d8c5395ae703e0971fef15e7164804772fa51 true restarts=0
+/slide-fresh31-go-parser-1 slide-at-parser:0.5.0-rc.1 sha256:9ea58693d15650fdc330259fe3979131f85e32f9dde16b03979de84d2a8e0cee true restarts=0
+/slide-fresh31-mysql-1 mysql:8.4 sha256:b3b90af2a6552ae30c266fdb7d5dd55f3afb72404bb78d37fe8a23eb857fd3fb true restarts=0
+/slide-fresh31-nginx-1 nginx:1.29-alpine sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de true restarts=0
+/slide-fresh31-receiver-1 node:24-alpine sha256:f6b83a245483b0473b178d21174840f9077efb1f8f2de4a1bedcc28b7f361d45 true restarts=0
+/slide-fresh31-slide-worker-1 slide-at-worker:0.5.0-rc.1 sha256:651c21381c4b329bb6f72547ef69cd07e468f64a21c2f8c09b9efe05ccd799d4 true restarts=0
+slide-fresh31_acceptance_tmp
+slide-fresh31_archive_data
+slide-fresh31_backup_data
+slide-fresh31_cache
+slide-fresh31_mysql_data
+slide-fresh31_report_data
+slide-fresh31_slide_ingress
+slide-fresh31_storage_data
+Go Parser CSP thumbnail JPEG bytes=629
+Go Parser CSP tiles/0/0/0 JPEG bytes=1676
+Archive, backup and download verified SHA256=F8C5E1C73A79BB91CF8F5E9950260AA18E545BBE4DFDD7C0365DB54E4746E80B
+HTTP sent: 接收方确认批次 3
+HTTP_RESUMABLE sent: SHA-256 verified
+sender_type	status	batches	confirmed
+HTTP	SUCCESS	2	2
+HTTP_RESUMABLE	SUCCESS	2	2
+UTC 2026-12-22T02:08:05.9915728Z ping=200 backend=healthy 0
+UTC 2026-12-22T02:08:18.0830528Z ping=200 backend=healthy 0
+UTC 2026-12-22T02:08:30.1628386Z ping=200 backend=healthy 0
+UTC 2026-12-22T02:08:42.2716959Z ping=200 backend=healthy 0
+UTC 2026-12-22T02:08:54.3446006Z ping=200 backend=healthy 0
+UTC 2026-12-22T02:09:06.4315862Z ping=200 backend=healthy 0
