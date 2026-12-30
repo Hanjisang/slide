@@ -1,7 +1,9 @@
 name: V0.5 technical gate
 on:
   push:
-    branches: [feature/v0.5-data-collection-reporting]
+    branches: ['**']
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,6 +27,8 @@ jobs:
         with:
           go-version-file: go-parser/go.mod
           cache-dependency-path: go-parser/go.sum
+      - name: Check HTTP methods across services and deployment files
+        run: node scripts/check-http-methods.mjs
       - run: mvn -B -f backend/pom.xml test
       - run: npm ci && npm run build
         working-directory: frontend
